@@ -28,6 +28,15 @@ export default buildConfig({
     meta: {
       titleSuffix: ' — Baloo Barbers',
     },
+    components: {
+      afterNavLinks: ['/components/admin/ScheduleNavLink#ScheduleNavLink'],
+      views: {
+        schedule: {
+          Component: '/components/admin/ScheduleView#ScheduleView',
+          path: '/schedule',
+        },
+      },
+    },
   },
   i18n: {
     supportedLanguages: { uk, en },

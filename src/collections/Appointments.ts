@@ -9,7 +9,13 @@ import {
 } from '../lib/booking'
 import { notifyBarberNewAppointment } from '../lib/telegram'
 
-export const APPOINTMENT_STATUSES = ['pending', 'confirmed', 'cancelled', 'completed'] as const
+export const APPOINTMENT_STATUSES = [
+  'pending',
+  'confirmed',
+  'completed',
+  'no_show',
+  'cancelled',
+] as const
 
 const [startTimeField, endTimeField] = timeRangeFields()
 
@@ -270,6 +276,17 @@ export const Appointments: CollectionConfig = {
       ],
     },
     {
+      name: 'notes',
+      type: 'textarea',
+      label: { uk: 'Нотатка', en: 'Notes' },
+      admin: {
+        description: {
+          uk: 'Внутрішній коментар для адміністратора або барбера.',
+          en: 'Internal comment for admin or barber.',
+        },
+      },
+    },
+    {
       name: 'status',
       type: 'select',
       label: { uk: 'Статус', en: 'Status' },
@@ -279,8 +296,9 @@ export const Appointments: CollectionConfig = {
       options: [
         { value: 'pending', label: { uk: 'Очікує підтвердження', en: 'Pending' } },
         { value: 'confirmed', label: { uk: 'Підтверджено', en: 'Confirmed' } },
-        { value: 'cancelled', label: { uk: 'Скасовано', en: 'Cancelled' } },
         { value: 'completed', label: { uk: 'Завершено', en: 'Completed' } },
+        { value: 'no_show', label: { uk: "Не з'явився", en: 'No-show' } },
+        { value: 'cancelled', label: { uk: 'Скасовано', en: 'Cancelled' } },
       ],
       admin: { position: 'sidebar' },
     },

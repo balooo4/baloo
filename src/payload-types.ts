@@ -220,7 +220,11 @@ export interface Appointment {
   clientName: string;
   clientPhone: string;
   clientTelegram?: string | null;
-  status: 'pending' | 'confirmed' | 'cancelled' | 'completed';
+  /**
+   * Internal comment for admin or barber.
+   */
+  notes?: string | null;
+  status: 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled';
   updatedAt: string;
   createdAt: string;
 }
@@ -452,6 +456,7 @@ export interface AppointmentsSelect<T extends boolean = true> {
   clientName?: T;
   clientPhone?: T;
   clientTelegram?: T;
+  notes?: T;
   status?: T;
   updatedAt?: T;
   createdAt?: T;
