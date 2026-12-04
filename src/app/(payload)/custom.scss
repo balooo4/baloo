@@ -163,3 +163,13 @@ html[data-theme='light'] .nav .nav__link:has(.nav__link-indicator) {
 #field-barberOverrides .relationship--single-value__text {
   white-space: nowrap;
 }
+
+/* Whole-row click affordance in Payload collection list tables */
+.collection-list table tbody tr {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.collection-list table tbody tr:hover {
+  background-color: rgba(200, 162, 106, 0.06);
+}

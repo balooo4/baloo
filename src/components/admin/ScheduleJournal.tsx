@@ -325,6 +325,9 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [customFrom, setCustomFrom] = useState(initialDate)
   const [customTo, setCustomTo] = useState(shiftDate(initialDate, 6))
   const [rangeHint, setRangeHint] = useState<string | null>(null)
+  const [listSearchQuery, setListSearchQuery] = useState('')
+  const [listStatusFilter, setListStatusFilter] = useState<'all' | AppointmentStatus>('all')
+  const [savingBuffer, setSavingBuffer] = useState(false)
 
   const [scheduleState, setScheduleState] = useState<{
     key: string | null
@@ -1323,6 +1326,42 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                   ))}
                 </div>
 
+                {data?.actor?.barberProfileId && (
+                  <div style={{ marginBottom: '12px' }}>
+                    <p className={styles.popoverSectionTitle}>Перерва між записами (хв)</p>
+                    <select
+                      className={styles.select}
+                      disabled={savingBuffer}
+                      value={
+                        allBarbers.find((b) => b.id === data.actor?.barberProfileId)?.bufferMinutes ??
+                        0
+                      }
+                      onChange={async (e) => {
+                        const nextVal = Number(e.target.value)
+                        setSavingBuffer(true)
+                        try {
+                          const res = await fetch('/api/admin/my-barber', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ bufferMinutes: nextVal }),
+                          })
+                          if (res.ok) {
+                            reloadSchedule()
+                          }
+                        } finally {
+                          setSavingBuffer(false)
+                        }
+                      }}
+                    >
+                      {[0, 5, 10, 15, 20, 30].map((mins) => (
+                        <option key={mins} value={mins}>
+                          {mins === 0 ? 'Без перерви (0 хв)' : `${mins} хв`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {!isBarberRole && allBarbers.length > 0 && (
                   <>
                     <p className={styles.popoverSectionTitle}>Фільтр майстрів</p>
@@ -1494,17 +1533,55 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                 {rangeHint && <span className={styles.rangeHint}>{rangeHint}</span>}
               </div>
             )}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+              <input
+                type="search"
+                className={styles.input}
+                style={{ width: '200px', height: '34px', fontSize: '12.5px' }}
+                value={listSearchQuery}
+                onChange={(e) => setListSearchQuery(e.target.value)}
+                placeholder="Ім'я або телефон..."
+                aria-label="Пошук клієнта в переліку"
+              />
+              <select
+                className={styles.select}
+                style={{ width: 'auto', height: '34px', fontSize: '12.5px' }}
+                value={listStatusFilter}
+                onChange={(e) =>
+                  setListStatusFilter(e.target.value as 'all' | AppointmentStatus)
+                }
+                aria-label="Фільтр статусу"
+              >
+                <option value="all">Усі статуси</option>
+                <option value="pending">Очікує</option>
+                <option value="confirmed">Підтверджено</option>
+                <option value="completed">Завершено</option>
+                <option value="no_show">Не з&apos;явився</option>
+              </select>
+            </div>
           </div>
 
           {(() => {
             const isMultiDay = listRangeMode !== 'day'
-            const filteredAppts = (data?.appointments ?? []).filter((a) =>
-              isMultiDay
-                ? a.localDate >= listRange.from &&
-                  a.localDate <= listRange.to &&
-                  (showCancelled || a.status !== 'cancelled')
-                : a.localDate === date && (showCancelled || a.status !== 'cancelled'),
-            )
+            const q = listSearchQuery.trim().toLowerCase()
+            const qDigits = q.replace(/\D/g, '')
+            const filteredAppts = (data?.appointments ?? []).filter((a) => {
+              const inDate = isMultiDay
+                ? a.localDate >= listRange.from && a.localDate <= listRange.to
+                : a.localDate === date
+              if (!inDate) return false
+              if (!showCancelled && a.status === 'cancelled') return false
+              if (listStatusFilter !== 'all' && a.status !== listStatusFilter) return false
+              if (q) {
+                const nameMatch = a.clientName.toLowerCase().includes(q)
+                const phoneMatch =
+                  a.clientPhone.toLowerCase().includes(q) ||
+                  (qDigits.length >= 3 && a.clientPhone.replace(/\D/g, '').includes(qDigits))
+                if (!nameMatch && !phoneMatch) return false
+              }
+              return true
+            })
             const filteredBlocks = (data?.blockedSlots ?? []).filter((b) =>
               isMultiDay
                 ? b.localDate >= listRange.from && b.localDate <= listRange.to

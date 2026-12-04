@@ -126,8 +126,8 @@ export const SiteSettings: GlobalConfig = {
           admin: {
             placeholder: '123456789',
             description: {
-              uk: 'Сюди надходитимуть сповіщення про нові замовлення косметики (якщо порожньо — використовується TELEGRAM_ADMIN_CHAT_ID).',
-              en: 'Receives notifications for new cosmetics orders (falls back to TELEGRAM_ADMIN_CHAT_ID).',
+              uk: 'Сюди надходитимуть сповіщення про нові замовлення косметики (якщо порожньо — використовується TELEGRAM_ADMIN_CHAT_ID). Отримувач має спершу надіслати /start боту.',
+              en: 'Receives notifications for new cosmetics orders (falls back to TELEGRAM_ADMIN_CHAT_ID). Recipient must send /start to the bot first.',
             },
           },
         },

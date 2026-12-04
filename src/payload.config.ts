@@ -44,7 +44,10 @@ export default buildConfig({
         Icon: '/components/admin/AdminIcon#AdminIcon',
       },
       beforeDashboard: ['/components/admin/BarberDashboardRedirect#BarberDashboardRedirect'],
-      afterNavLinks: ['/components/admin/ScheduleNavLink#ScheduleNavLink'],
+      afterNavLinks: [
+        '/components/admin/ScheduleNavLink#ScheduleNavLink',
+        '/components/admin/TableRowClickEnhancer#TableRowClickEnhancer',
+      ],
       views: {
         schedule: {
           Component: '/components/admin/ScheduleView#ScheduleView',

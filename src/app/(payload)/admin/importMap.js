@@ -24,11 +24,13 @@ import { StrikethroughFeatureClient as StrikethroughFeatureClient_e70f5e05f09f93
 import { UnderlineFeatureClient as UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
+import { ProductStockCell as ProductStockCell_e023e2f5ddeab0b020fef43fa9fbf69c } from '../../../components/admin/ProductStockCell'
 import { OrderActionsCell as OrderActionsCell_85fcad190c11366f76b0d1b74fc16c1c } from '../../../components/admin/OrderActionsCell'
 import { AdminAvatar as AdminAvatar_311c79a2d9598d68079b027d828b9bfa } from '../../../components/admin/AdminAvatar'
 import { AdminIcon as AdminIcon_7be396d0766c6c490887ef074dd0ced4 } from '../../../components/admin/AdminIcon'
 import { AdminLogo as AdminLogo_27eed1898e8caadb2fd2266b54bb4509 } from '../../../components/admin/AdminLogo'
 import { ScheduleNavLink as ScheduleNavLink_e27b502d680d458df1756a4fc0076e97 } from '../../../components/admin/ScheduleNavLink'
+import { TableRowClickEnhancer as TableRowClickEnhancer_f51328901eefe0d541c83f026bce8440 } from '../../../components/admin/TableRowClickEnhancer'
 import { BarberDashboardRedirect as BarberDashboardRedirect_2592bc3f2a09e144c5d92de9fa1ffa1b } from '../../../components/admin/BarberDashboardRedirect'
 import { ScheduleView as ScheduleView_4dc43c9783debcdd02314eeed47829d0 } from '../../../components/admin/ScheduleView'
 import { WorkScheduleView as WorkScheduleView_f72190926999319ba484fbc2c1ec4a8c } from '../../../components/admin/WorkScheduleView'
@@ -63,11 +65,13 @@ export const importMap = {
   "@payloadcms/richtext-lexical/client#UnderlineFeatureClient": UnderlineFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#BoldFeatureClient": BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#ItalicFeatureClient": ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
+  "/components/admin/ProductStockCell#ProductStockCell": ProductStockCell_e023e2f5ddeab0b020fef43fa9fbf69c,
   "/components/admin/OrderActionsCell#OrderActionsCell": OrderActionsCell_85fcad190c11366f76b0d1b74fc16c1c,
   "/components/admin/AdminAvatar#AdminAvatar": AdminAvatar_311c79a2d9598d68079b027d828b9bfa,
   "/components/admin/AdminIcon#AdminIcon": AdminIcon_7be396d0766c6c490887ef074dd0ced4,
   "/components/admin/AdminLogo#AdminLogo": AdminLogo_27eed1898e8caadb2fd2266b54bb4509,
   "/components/admin/ScheduleNavLink#ScheduleNavLink": ScheduleNavLink_e27b502d680d458df1756a4fc0076e97,
+  "/components/admin/TableRowClickEnhancer#TableRowClickEnhancer": TableRowClickEnhancer_f51328901eefe0d541c83f026bce8440,
   "/components/admin/BarberDashboardRedirect#BarberDashboardRedirect": BarberDashboardRedirect_2592bc3f2a09e144c5d92de9fa1ffa1b,
   "/components/admin/ScheduleView#ScheduleView": ScheduleView_4dc43c9783debcdd02314eeed47829d0,
   "/components/admin/WorkScheduleView#WorkScheduleView": WorkScheduleView_f72190926999319ba484fbc2c1ec4a8c,

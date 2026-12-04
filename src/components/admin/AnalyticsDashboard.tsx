@@ -343,13 +343,17 @@ export function AnalyticsDashboard({ initialDate }: { initialDate: string }) {
                 </div>
               </div>
               {data.cosmeticsSales && (
-                <div className={styles.kpiCard}>
-                  <div className={styles.kpiLabel}>Продажі косметики (Видано)</div>
+                <Link
+                  href="/admin/collections/orders"
+                  className={styles.kpiCard}
+                  style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}
+                >
+                  <div className={styles.kpiLabel}>Продажі косметики (Видано) →</div>
                   <div className={styles.kpiValue}>{fmtUah(data.cosmeticsSales.totalAmount)}</div>
                   <div className={styles.kpiSub}>
                     Видано замовлень: {data.cosmeticsSales.completedCount}
                   </div>
-                </div>
+                </Link>
               )}
             </div>
           ) : (

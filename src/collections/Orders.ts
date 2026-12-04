@@ -48,7 +48,16 @@ export const Orders: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'orderNumber',
-    defaultColumns: ['orderNumber', 'customerName', 'deliveryType', 'totalAmount', 'status', 'quickActions'],
+    defaultColumns: [
+      'orderNumber',
+      'customerName',
+      'customerPhone',
+      'deliveryType',
+      'totalAmount',
+      'status',
+      'createdAt',
+      'quickActions',
+    ],
     group: { uk: 'Магазин', en: 'Shop' },
     hidden: hideFromBarber,
   },

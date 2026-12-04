@@ -348,6 +348,13 @@ export function CartDrawer() {
                 >
                   {submitting ? 'Оформлення...' : `Оформити замовлення · ${formatPrice(totalAmount)}`}
                 </button>
+                <Link
+                  href="/catalog"
+                  onClick={handleClose}
+                  className="block text-center text-xs font-semibold text-zinc-400 transition-colors hover:text-[#C8A26A]"
+                >
+                  ← Продовжити вибір у каталозі
+                </Link>
               </form>
             </div>
           )}

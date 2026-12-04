@@ -675,9 +675,42 @@ export function BookingFlow({
           ) : slotsError ? (
             <p className="text-sm text-red-400">{slotsError}</p>
           ) : groupedSlots.length === 0 ? (
-            <p className="rounded-sm border border-white/10 bg-[#0B0B0D] p-4 text-sm text-zinc-400">
-              На обрану дату вільних годин немає. Спробуйте інший день або іншого майстра.
-            </p>
+            <div className="rounded-sm border border-white/10 bg-[#0B0B0D] p-4">
+              <p className="text-sm text-zinc-400">
+                На обрану дату вільних годин немає. Спробуйте інший день або іншого майстра.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {(() => {
+                  const idx = dateOptions.findIndex((d) => d.date === selectedDate)
+                  const nextOpt = idx >= 0 ? dateOptions[idx + 1] : undefined
+                  if (!nextOpt) return null
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDate(nextOpt.date)
+                        setSelectedSlot(null)
+                      }}
+                      className="min-h-[38px] rounded-sm border border-[#C8A26A]/50 px-3.5 py-1.5 text-xs font-semibold text-[#E6C994] transition-colors hover:bg-[#C8A26A] hover:text-[#0B0B0D]"
+                    >
+                      Наступний день →
+                    </button>
+                  )
+                })()}
+                {selectedBarberId !== 'any' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBarberId('any')
+                      setSelectedSlot(null)
+                    }}
+                    className="min-h-[38px] rounded-sm border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#C8A26A] hover:text-[#C8A26A]"
+                  >
+                    Показати будь-якого майстра
+                  </button>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="space-y-5">
               {groupedSlots.map((group) => (

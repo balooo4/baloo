@@ -110,7 +110,12 @@ export const Products: CollectionConfig = {
       defaultValue: 0,
       min: 0,
       required: true,
-      admin: { position: 'sidebar' },
+      admin: {
+        position: 'sidebar',
+        components: {
+          Cell: '/components/admin/ProductStockCell#ProductStockCell',
+        },
+      },
     },
     {
       name: 'inStock',

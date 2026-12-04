@@ -855,7 +855,7 @@ export interface SiteSetting {
   workingHours?: string | null;
   instagramUrl?: string | null;
   /**
-   * Receives notifications for new cosmetics orders (falls back to TELEGRAM_ADMIN_CHAT_ID).
+   * Receives notifications for new cosmetics orders (falls back to TELEGRAM_ADMIN_CHAT_ID). Recipient must send /start to the bot first.
    */
   ordersTelegramChatId?: string | null;
   defaultSeo?: {
