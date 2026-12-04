@@ -48,7 +48,7 @@ export const Orders: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'orderNumber',
-    defaultColumns: ['orderNumber', 'customerName', 'deliveryType', 'totalAmount', 'status'],
+    defaultColumns: ['orderNumber', 'customerName', 'deliveryType', 'totalAmount', 'status', 'quickActions'],
     group: { uk: 'Магазин', en: 'Shop' },
     hidden: hideFromBarber,
   },
@@ -526,6 +526,16 @@ export const Orders: CollectionConfig = {
       name: 'telegramAdminMessageId',
       type: 'number',
       admin: { hidden: true, readOnly: true },
+    },
+    {
+      name: 'quickActions',
+      type: 'ui',
+      label: { uk: 'Дії', en: 'Actions' },
+      admin: {
+        components: {
+          Cell: '/components/admin/OrderActionsCell#OrderActionsCell',
+        },
+      },
     },
   ],
 }

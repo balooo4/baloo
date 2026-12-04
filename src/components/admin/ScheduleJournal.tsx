@@ -117,6 +117,14 @@ type CrmClientSearchItem = {
   noShowCount: number
 }
 
+type OpenClientOrder = {
+  id: number
+  orderNumber: string
+  status: string
+  totalAmount: number
+  items: Array<{ productTitle: string; quantity: number; lineTotal: number }>
+}
+
 type ScheduleAppointment = {
   id: number
   barberId: number
@@ -463,6 +471,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   // Visit details modal state
   const [selectedAppt, setSelectedAppt] = useState<ScheduleAppointment | null>(null)
   const [editNotes, setEditNotes] = useState('')
+  const [clientOrders, setClientOrders] = useState<OpenClientOrder[]>([])
+  const [completingOrderId, setCompletingOrderId] = useState<number | null>(null)
   const [editClientNotes, setEditClientNotes] = useState('')
   const [rescheduleBarberId, setRescheduleBarberId] = useState<number>(0)
   const [rescheduleTime, setRescheduleTime] = useState('10:00')
@@ -771,7 +781,31 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     setRescheduleBarberId(appt.barberId)
     setRescheduleTime(appt.localStartTime)
     setModalError(null)
+    setClientOrders([])
   }
+
+  useEffect(() => {
+    if (!selectedAppt || (!selectedAppt.clientId && !selectedAppt.clientPhone)) return
+    let cancelled = false
+    const params = new URLSearchParams()
+    if (selectedAppt.clientId) params.set('clientId', String(selectedAppt.clientId))
+    if (selectedAppt.clientPhone) params.set('phone', selectedAppt.clientPhone)
+
+    fetch(`/api/admin/orders?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : { orders: [] }))
+      .then((data: { orders?: OpenClientOrder[] }) => {
+        if (!cancelled) {
+          setClientOrders(Array.isArray(data.orders) ? data.orders : [])
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setClientOrders([])
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedAppt])
 
   const handleDuplicateAppt = () => {
     if (!selectedAppt) return
@@ -2259,6 +2293,80 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               ✂️ {selectedAppt.serviceTitle} ({selectedAppt.serviceDuration} хв ·{' '}
               {selectedAppt.servicePrice ?? 0} ₴) · <b>{STATUS_LABELS[selectedAppt.status]}</b>
             </p>
+
+            {clientOrders.length > 0 && (
+              <div
+                style={{
+                  marginBottom: '12px',
+                  padding: '10px 12px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(200, 162, 106, 0.35)',
+                  background: 'rgba(200, 162, 106, 0.08)',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: 'var(--baloo-gold-text, #E6C994)',
+                    marginBottom: '6px',
+                  }}
+                >
+                  🛍 Замовлення косметики
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {clientOrders.map((ord) => {
+                    const summary = ord.items
+                      .map((i) => (i.quantity > 1 ? `${i.productTitle} ×${i.quantity}` : i.productTitle))
+                      .join(', ')
+                    const busy = completingOrderId === ord.id
+                    return (
+                      <div
+                        key={ord.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '12.5px',
+                        }}
+                      >
+                        <span style={{ minWidth: 0 }}>
+                          <b>{ord.orderNumber}</b> · {summary} ({ord.totalAmount} ₴)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className={`${styles.btn} ${styles.btnPrimary}`}
+                          style={{ flexShrink: 0, padding: '4px 10px', fontSize: '12px' }}
+                          onClick={async () => {
+                            setCompletingOrderId(ord.id)
+                            setModalError(null)
+                            try {
+                              const res = await fetch(`/api/admin/orders/${ord.id}`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ status: 'completed' }),
+                              })
+                              if (!res.ok) {
+                                const err = (await res.json().catch(() => ({}))) as { error?: string }
+                                setModalError(err.error || 'Не вдалося оновити замовлення.')
+                                return
+                              }
+                              setClientOrders((prev) => prev.filter((o) => o.id !== ord.id))
+                            } finally {
+                              setCompletingOrderId(null)
+                            }
+                          }}
+                        >
+                          {busy ? 'Оновлення…' : '✓ Видати'}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             {modalError && <div className={styles.errorBox}>{modalError}</div>}
 

@@ -843,6 +843,10 @@ export interface SiteSetting {
   showCourses?: boolean | null;
   bookingEnabled?: boolean | null;
   /**
+   * Falls back to the default dark barbershop background if left empty.
+   */
+  heroImage?: (number | null) | Media;
+  /**
    * Used for all barbers unless an individual percentage is set on the barber profile.
    */
   defaultBarberCommissionPercent?: number | null;
@@ -869,6 +873,7 @@ export interface SiteSettingsSelect<T extends boolean = true> {
   showCatalog?: T;
   showCourses?: T;
   bookingEnabled?: T;
+  heroImage?: T;
   defaultBarberCommissionPercent?: T;
   phone?: T;
   address?: T;

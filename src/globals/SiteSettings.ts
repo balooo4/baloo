@@ -50,6 +50,18 @@ export const SiteSettings: GlobalConfig = {
           label: { uk: 'Онлайн-запис увімкнено', en: 'Online booking enabled' },
           defaultValue: true,
         },
+        {
+          name: 'heroImage',
+          type: 'upload',
+          relationTo: 'media',
+          label: { uk: 'Фонове фото головної сторінки', en: 'Homepage hero background image' },
+          admin: {
+            description: {
+              uk: 'Якщо не обрано — використовується стандартне темне фото барбершопу.',
+              en: 'Falls back to the default dark barbershop background if left empty.',
+            },
+          },
+        },
       ],
     },
     {

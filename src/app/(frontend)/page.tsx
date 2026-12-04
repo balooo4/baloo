@@ -45,6 +45,7 @@ export default async function HomePage() {
   const bookingEnabled = settings.bookingEnabled !== false
   const showCatalog = Boolean(settings.showCatalog)
   const showCourses = Boolean(settings.showCourses)
+  const heroImageUrl = getMediaUrl(settings.heroImage) ?? '/images/hero-bg.webp'
   const siteUrl = getSiteUrl()
 
   const jsonLd = {
@@ -73,19 +74,41 @@ export default async function HomePage() {
       />
 
       {/* Hero */}
-      <section className="relative overflow-hidden border-b border-white/10 bg-[#0B0B0D]">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(200,162,106,0.14),transparent_55%)]"
-        />
-        <div className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
+      <section className="relative flex min-h-[500px] items-center overflow-hidden border-b border-white/10 bg-[#0B0B0D] lg:min-h-[580px]">
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-full max-w-[1280px]">
+          <Image
+            src={heroImageUrl}
+            alt="Baloo Barbers"
+            fill
+            priority
+            sizes="(max-width: 1280px) 100vw, 1280px"
+            className="object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(90deg, #0B0B0D 0%, rgba(11,11,13,0.88) 28%, rgba(11,11,13,0.52) 58%, rgba(11,11,13,0.22) 100%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#0B0B0D] to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0B0B0D] to-transparent"
+          />
+        </div>
+        <div className="relative mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
           <p className="mb-4 text-xs font-semibold uppercase tracking-[0.26em] text-[#C8A26A]">
-            Чоловічий барбершоп · Baloo
+            Чоловічий барбершоп
           </p>
           <h1 className="max-w-3xl text-4xl font-extrabold tracking-tight text-[#F5F5F7] sm:text-6xl sm:leading-[1.05]">
-            Чиста форма. Точний зріз. Без зайвого.
+            Baloo Barbers
           </h1>
-          <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-300 sm:text-lg">
             Сучасні чоловічі стрижки, оформлення бороди та підбір професійного догляду від майстрів,
             які цінують ваш час.
           </p>

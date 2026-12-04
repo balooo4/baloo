@@ -29,10 +29,11 @@ export function SiteHeader({ showCatalog, showCourses, bookingEnabled }: SiteHea
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link
           href="/"
-          className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-[0.22em] text-[#F5F5F7] transition-colors hover:text-[#C8A26A]"
+          aria-label="Baloo Barbers"
+          className="inline-flex items-center gap-[2px] text-lg font-extrabold leading-none tracking-[0.18em] text-[#F5F5F7] transition-colors hover:text-[#C8A26A]"
         >
-          <BalooMark width={22} height={22} className="text-[#C8A26A]" />
-          <span>BALOO</span>
+          <BalooMark width={21} height={21} className="shrink-0 -translate-y-[0.5px] text-[#C8A26A]" />
+          <span>ALOO</span>
         </Link>
 
         <nav className="hidden items-center gap-7 md:flex" aria-label="Головна навігація">
