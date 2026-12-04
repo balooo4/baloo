@@ -18,6 +18,16 @@ export const APPOINTMENT_STATUSES = [
   'cancelled',
 ] as const
 
+export const APPOINTMENT_COLORS = [
+  'default',
+  'peach',
+  'amber',
+  'mint',
+  'sky',
+  'indigo',
+  'rose',
+] as const
+
 const [startTimeField, endTimeField] = timeRangeFields()
 
 export const Appointments: CollectionConfig = {
@@ -317,6 +327,22 @@ export const Appointments: CollectionConfig = {
           en: 'Snapshotted automatically from barber grade at booking time.',
         },
       },
+    },
+    {
+      name: 'color',
+      type: 'select',
+      label: { uk: 'Колір запису', en: 'Color tag' },
+      defaultValue: 'default',
+      options: [
+        { value: 'default', label: { uk: 'Стандартний', en: 'Default' } },
+        { value: 'peach', label: { uk: 'Персиковий', en: 'Peach' } },
+        { value: 'amber', label: { uk: 'Бурштиновий', en: 'Amber' } },
+        { value: 'mint', label: { uk: 'Мʼятний', en: 'Mint' } },
+        { value: 'sky', label: { uk: 'Небесний', en: 'Sky' } },
+        { value: 'indigo', label: { uk: 'Індиго', en: 'Indigo' } },
+        { value: 'rose', label: { uk: 'Рожевий', en: 'Rose' } },
+      ],
+      admin: { position: 'sidebar' },
     },
     {
       name: 'status',

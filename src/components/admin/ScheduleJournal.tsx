@@ -6,6 +6,12 @@ import { timeToMinutes } from '@/utilities/time'
 
 import styles from './ScheduleJournal.module.css'
 
+const GRID_START_HOUR = 9
+const GRID_END_HOUR = 21
+const GRID_START_MINUTES = GRID_START_HOUR * 60
+const GRID_END_MINUTES = GRID_END_HOUR * 60
+const SETTINGS_STORAGE_KEY = 'baloo_schedule_settings_v1'
+
 function getInitials(name: string): string {
   return name
     .trim()
@@ -15,13 +21,36 @@ function getInitials(name: string): string {
     .join('')
 }
 
-const GRID_START_HOUR = 9
-const GRID_END_HOUR = 21
-const SLOT_MINUTES = 30
-const SLOT_HEIGHT_PX = 54
-const GRID_START_MINUTES = GRID_START_HOUR * 60
-const GRID_END_MINUTES = GRID_END_HOUR * 60
-const TOTAL_SLOTS = (GRID_END_MINUTES - GRID_START_MINUTES) / SLOT_MINUTES
+type ViewMode = 'day' | 'list' | 'week'
+type Granularity = 15 | 30
+type AppointmentColor = 'default' | 'peach' | 'amber' | 'mint' | 'sky' | 'indigo' | 'rose'
+type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled'
+
+const COLOR_SWATCHES: Array<{ key: AppointmentColor; label: string; hex: string }> = [
+  { key: 'default', label: 'Стандартний', hex: '#27272a' },
+  { key: 'peach', label: 'Персиковий', hex: '#fb923c' },
+  { key: 'amber', label: 'Бурштиновий', hex: '#f59e0b' },
+  { key: 'mint', label: 'Мʼятний', hex: '#10b981' },
+  { key: 'sky', label: 'Небесний', hex: '#38bdf8' },
+  { key: 'indigo', label: 'Індиго', hex: '#818cf8' },
+  { key: 'rose', label: 'Рожевий', hex: '#f43f5e' },
+]
+
+const STATUS_LABELS: Record<AppointmentStatus, string> = {
+  pending: 'Очікує',
+  confirmed: 'Підтверджено',
+  completed: 'Завершено',
+  no_show: "Не з'явився",
+  cancelled: 'Скасовано',
+}
+
+const STATUS_ICONS: Record<AppointmentStatus, string> = {
+  pending: '⏳',
+  confirmed: '✓',
+  completed: '✓',
+  no_show: '⊘',
+  cancelled: '✕',
+}
 
 type WorkingHour = {
   dayOfWeek?: number | null
@@ -46,8 +75,6 @@ type ScheduleService = {
   barberIds: number[]
 }
 
-type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled'
-
 type ScheduleAppointment = {
   id: number
   barberId: number
@@ -57,12 +84,14 @@ type ScheduleAppointment = {
   serviceDuration: number
   startTime: string
   endTime: string
+  localDate: string
   localStartTime: string
   localEndTime: string
   clientName: string
   clientPhone: string
   clientTelegram: string | null
   notes: string | null
+  color: AppointmentColor
   status: AppointmentStatus
   canEdit: boolean
 }
@@ -72,6 +101,7 @@ type ScheduleBlockedSlot = {
   barberId: number
   startTime: string
   endTime: string
+  localDate: string
   localStartTime: string
   localEndTime: string
   reason: string | null
@@ -79,7 +109,10 @@ type ScheduleBlockedSlot = {
 }
 
 type ScheduleData = {
+  mode: 'day' | 'week'
   date: string
+  weekDays: string[]
+  selectedBarberId: number | null
   dayOfWeek: number
   actor?: {
     role: 'admin' | 'barber'
@@ -95,14 +128,6 @@ type ScheduleData = {
     pendingCount: number
     expectedRevenue: number
   }
-}
-
-const STATUS_LABELS: Record<AppointmentStatus, string> = {
-  pending: 'Очікує',
-  confirmed: 'Підтверджено',
-  completed: 'Прийшов',
-  no_show: "Не з'явився",
-  cancelled: 'Скасовано',
 }
 
 function shiftDate(dateStr: string, deltaDays: number): string {
@@ -134,36 +159,88 @@ function getKyivNow(): { dateStr: string; minutes: number } {
   }
 }
 
-const TIME_SLOTS = Array.from({ length: TOTAL_SLOTS }, (_, i) => {
-  const mins = GRID_START_MINUTES + i * SLOT_MINUTES
-  return {
-    minutes: mins,
-    label: formatTimeFromMinutes(mins),
-    isHalfHour: mins % 60 !== 0,
-  }
-})
+function formatWeekPill(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0))
+  const wd = new Intl.DateTimeFormat('uk-UA', {
+    timeZone: 'Europe/Kyiv',
+    weekday: 'short',
+  }).format(dt)
+  return `${wd.charAt(0).toUpperCase()}${wd.slice(1)} ${d}`
+}
+
+function getDayOfWeekFromDate(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
 
 export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [date, setDate] = useState(initialDate)
+  const [viewMode, setViewMode] = useState<ViewMode>('day')
+  const [weekBarberId, setWeekBarberId] = useState<number | null>(null)
   const [showCancelled, setShowCancelled] = useState(false)
   const [onlyMySchedule, setOnlyMySchedule] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settings, setSettings] = useState<{ granularity: Granularity; hiddenBarberIds: number[] }>({
+    granularity: 30,
+    hiddenBarberIds: [],
+  })
   const [refreshTick, setRefreshTick] = useState(0)
+
   const [scheduleState, setScheduleState] = useState<{
     key: string | null
     data: ScheduleData | null
     error: string | null
   }>({ key: null, data: null, error: null })
 
+  // Load persisted journal settings after hydration
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+        if (!raw) return
+        const parsed = JSON.parse(raw) as { granularity?: number; hiddenBarberIds?: number[] }
+        setSettings({
+          granularity: parsed.granularity === 15 ? 15 : 30,
+          hiddenBarberIds: Array.isArray(parsed.hiddenBarberIds)
+            ? parsed.hiddenBarberIds.filter((x) => typeof x === 'number')
+            : [],
+        })
+      } catch {
+        // Ignore invalid localStorage
+      }
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [])
+
+  const { granularity, hiddenBarberIds } = settings
+
+  const updateSettings = (next: { granularity?: Granularity; hiddenBarberIds?: number[] }) => {
+    const merged = {
+      granularity: next.granularity ?? settings.granularity,
+      hiddenBarberIds: next.hiddenBarberIds ?? settings.hiddenBarberIds,
+    }
+    setSettings(merged)
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
   // Quick-create modal state
   const [createModal, setCreateModal] = useState<{
     barberId: number
+    date: string
     startTime: string
     tab: 'appointment' | 'blocked-slot'
   } | null>(null)
   const [createServiceId, setCreateServiceId] = useState<number>(0)
   const [createName, setCreateName] = useState('')
   const [createPhone, setCreatePhone] = useState('')
+  const [createTelegram, setCreateTelegram] = useState('')
   const [createNotes, setCreateNotes] = useState('')
+  const [createColor, setCreateColor] = useState<AppointmentColor>('default')
   const [blockEndTime, setBlockEndTime] = useState('14:00')
   const [blockReason, setBlockReason] = useState('Перерва')
   const [modalError, setModalError] = useState<string | null>(null)
@@ -175,11 +252,17 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [rescheduleBarberId, setRescheduleBarberId] = useState<number>(0)
   const [rescheduleTime, setRescheduleTime] = useState('10:00')
 
-  const requestKey = `${date}:${refreshTick}`
+  const apiMode = viewMode === 'week' ? 'week' : 'day'
+  const requestKey = `${apiMode}:${date}:${weekBarberId ?? 'auto'}:${refreshTick}`
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch(`/api/admin/schedule?date=${encodeURIComponent(date)}`, {
+    const params = new URLSearchParams({ mode: apiMode, date })
+    if (apiMode === 'week' && weekBarberId) {
+      params.set('barberId', String(weekBarberId))
+    }
+
+    fetch(`/api/admin/schedule?${params.toString()}`, {
       cache: 'no-store',
       signal: controller.signal,
     })
@@ -207,7 +290,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       })
 
     return () => controller.abort()
-  }, [date, requestKey])
+  }, [apiMode, date, weekBarberId, requestKey])
 
   const data = scheduleState.data
   const loading = scheduleState.key !== requestKey
@@ -217,11 +300,26 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     setRefreshTick((t) => t + 1)
   }, [])
 
+  const slotHeightPx = granularity === 15 ? 34 : 58
+  const totalSlots = (GRID_END_MINUTES - GRID_START_MINUTES) / granularity
+  const timeSlots = useMemo(
+    () =>
+      Array.from({ length: totalSlots }, (_, i) => {
+        const mins = GRID_START_MINUTES + i * granularity
+        return {
+          minutes: mins,
+          label: formatTimeFromMinutes(mins),
+          isHour: mins % 60 === 0,
+        }
+      }),
+    [totalSlots, granularity],
+  )
+
   const kyivNow = getKyivNow()
   const isToday = date === kyivNow.dateStr
   const nowOffsetPx =
-    isToday && kyivNow.minutes >= GRID_START_MINUTES && kyivNow.minutes <= GRID_END_MINUTES
-      ? ((kyivNow.minutes - GRID_START_MINUTES) / SLOT_MINUTES) * SLOT_HEIGHT_PX
+    kyivNow.minutes >= GRID_START_MINUTES && kyivNow.minutes <= GRID_END_MINUTES
+      ? ((kyivNow.minutes - GRID_START_MINUTES) / granularity) * slotHeightPx
       : null
 
   const formattedHeaderDate = useMemo(() => {
@@ -234,18 +332,32 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     }).format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)))
   }, [date])
 
-  const openCreateModal = (barberId: number, startTime: string) => {
+  const openCreateModal = (
+    barberId: number,
+    targetDate: string,
+    startTime: string,
+    prefill?: {
+      serviceId?: number
+      clientName?: string
+      clientPhone?: string
+      clientTelegram?: string | null
+      notes?: string | null
+      color?: AppointmentColor
+    },
+  ) => {
     const firstSvc =
       data?.services.find((s) => s.barberIds.includes(barberId)) ?? data?.services[0]
-    setCreateServiceId(firstSvc?.id ?? 0)
-    setCreateName('')
-    setCreatePhone('')
-    setCreateNotes('')
+    setCreateServiceId(prefill?.serviceId || firstSvc?.id || 0)
+    setCreateName(prefill?.clientName ?? '')
+    setCreatePhone(prefill?.clientPhone ?? '')
+    setCreateTelegram(prefill?.clientTelegram ?? '')
+    setCreateNotes(prefill?.notes ?? '')
+    setCreateColor(prefill?.color ?? 'default')
     const endMins = Math.min(timeToMinutes(startTime) + 60, GRID_END_MINUTES)
     setBlockEndTime(formatTimeFromMinutes(endMins))
     setBlockReason('Перерва')
     setModalError(null)
-    setCreateModal({ barberId, startTime, tab: 'appointment' })
+    setCreateModal({ barberId, date: targetDate, startTime, tab: 'appointment' })
   }
 
   const openApptModal = (appt: ScheduleAppointment) => {
@@ -254,6 +366,20 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     setRescheduleBarberId(appt.barberId)
     setRescheduleTime(appt.localStartTime)
     setModalError(null)
+  }
+
+  const handleDuplicateAppt = () => {
+    if (!selectedAppt) return
+    const copy = selectedAppt
+    setSelectedAppt(null)
+    openCreateModal(copy.barberId, shiftDate(copy.localDate || date, 7), copy.localStartTime, {
+      serviceId: copy.serviceId,
+      clientName: copy.clientName,
+      clientPhone: copy.clientPhone,
+      clientTelegram: copy.clientTelegram,
+      notes: copy.notes,
+      color: copy.color,
+    })
   }
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -269,17 +395,19 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               kind: 'appointment',
               barberId: createModal.barberId,
               serviceId: createServiceId,
-              date,
+              date: createModal.date,
               startTime: createModal.startTime,
               clientName: createName,
               clientPhone: createPhone,
+              clientTelegram: createTelegram,
               notes: createNotes,
+              color: createColor,
               status: 'confirmed',
             }
           : {
               kind: 'blocked-slot',
               barberId: createModal.barberId,
-              date,
+              date: createModal.date,
               startTime: createModal.startTime,
               endTime: blockEndTime,
               reason: blockReason,
@@ -324,6 +452,11 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         setModalError(json.error || 'Не вдалося оновити запис.')
         return
       }
+      if (typeof patch.color === 'string') {
+        setSelectedAppt((prev) =>
+          prev ? { ...prev, color: patch.color as AppointmentColor } : null,
+        )
+      }
       if (closeOnSuccess) setSelectedAppt(null)
       reloadSchedule()
     } catch {
@@ -335,13 +468,131 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
   const isBarberRole = data?.actor?.role === 'barber'
   const myBarberId = data?.actor?.barberProfileId ?? null
-  const allBarbers = data?.barbers ?? []
-  const barbers =
-    isBarberRole && onlyMySchedule && myBarberId
-      ? allBarbers.filter((b) => b.id === myBarberId)
-      : allBarbers
-  const gridColumnsStyle = {
-    gridTemplateColumns: `68px repeat(${Math.max(barbers.length, 1)}, minmax(180px, 1fr))`,
+  const allBarbers = useMemo(() => data?.barbers ?? [], [data?.barbers])
+
+  const visibleBarbers = useMemo(() => {
+    if (isBarberRole && onlyMySchedule && myBarberId) {
+      return allBarbers.filter((b) => b.id === myBarberId)
+    }
+    const filtered = allBarbers.filter((b) => !hiddenBarberIds.includes(b.id))
+    return filtered.length > 0 ? filtered : allBarbers
+  }, [allBarbers, hiddenBarberIds, isBarberRole, onlyMySchedule, myBarberId])
+
+  const activeWeekBarberId =
+    weekBarberId ?? data?.selectedBarberId ?? (isBarberRole ? myBarberId : null) ?? allBarbers[0]?.id ?? 0
+  const activeWeekBarber = allBarbers.find((b) => b.id === activeWeekBarberId) ?? null
+  const weekDays = data?.weekDays ?? []
+
+  const dayColumnsStyle = {
+    gridTemplateColumns: `64px repeat(${Math.max(visibleBarbers.length, 1)}, minmax(180px, 1fr))`,
+  }
+  const weekColumnsStyle = {
+    gridTemplateColumns: `64px repeat(7, minmax(135px, 1fr))`,
+  }
+
+  const renderApptCard = (appt: ScheduleAppointment) => {
+    const sMins = Math.max(timeToMinutes(appt.localStartTime), GRID_START_MINUTES)
+    const eMins = Math.min(timeToMinutes(appt.localEndTime), GRID_END_MINUTES)
+    const durationMinutes = Math.max(eMins - sMins, appt.serviceDuration)
+    const isCompact = durationMinutes <= 45
+    const top = ((sMins - GRID_START_MINUTES) / granularity) * slotHeightPx
+    const height = Math.max(
+      ((Math.max(eMins, sMins + granularity) - sMins) / granularity) * slotHeightPx - 2,
+      50,
+    )
+
+    if (!appt.canEdit) {
+      return (
+        <div
+          key={`appt-${appt.id}`}
+          title={`${appt.localStartTime}–${appt.localEndTime} · Зайнято`}
+          className={`${styles.apptCard} ${styles.status_cancelled} ${styles.color_default}`}
+          style={{ top: `${top + 1}px`, height: `${height}px`, cursor: 'default' }}
+        >
+          <div className={styles.apptStrip}>
+            <span>
+              {appt.localStartTime}–{appt.localEndTime}
+            </span>
+            <span>⊘</span>
+          </div>
+          <div className={styles.apptBody}>
+            <div className={styles.apptClient}>Зайнято</div>
+          </div>
+        </div>
+      )
+    }
+
+    const cardTitle = `${appt.localStartTime}–${appt.localEndTime} · ${appt.clientName} · ${appt.serviceTitle} · ${STATUS_LABELS[appt.status]}`
+    const colorClass = styles[`color_${appt.color ?? 'default'}`]
+
+    return (
+      <button
+        key={`appt-${appt.id}`}
+        type="button"
+        title={cardTitle}
+        onClick={(e) => {
+          e.stopPropagation()
+          openApptModal(appt)
+        }}
+        className={`${styles.apptCard} ${styles[`status_${appt.status}`]} ${colorClass}`}
+        style={{ top: `${top + 1}px`, height: `${height}px` }}
+      >
+        <div className={styles.apptStrip}>
+          <span>
+            {STATUS_ICONS[appt.status]} {appt.localStartTime}–{appt.localEndTime}
+          </span>
+          {!isCompact && <span>{STATUS_LABELS[appt.status]}</span>}
+        </div>
+        <div className={`${styles.apptBody} ${isCompact ? '' : styles.apptBodyStandard}`}>
+          <div className={styles.apptClient}>{appt.clientName}</div>
+          {!isCompact && appt.clientPhone && (
+            <div className={styles.apptService}>{appt.clientPhone}</div>
+          )}
+          <div className={styles.apptService}>
+            {appt.serviceTitle}
+            {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
+          </div>
+          {!isCompact && appt.notes && <div className={styles.apptNotes}>{appt.notes}</div>}
+        </div>
+      </button>
+    )
+  }
+
+  const renderBlockedCard = (blk: ScheduleBlockedSlot) => {
+    const sMins = Math.max(timeToMinutes(blk.localStartTime), GRID_START_MINUTES)
+    const eMins = Math.min(timeToMinutes(blk.localEndTime), GRID_END_MINUTES)
+    if (eMins <= sMins) return null
+    const top = ((sMins - GRID_START_MINUTES) / granularity) * slotHeightPx
+    const height = Math.max(
+      ((eMins - sMins) / granularity) * slotHeightPx - 2,
+      24,
+    )
+
+    return (
+      <div
+        key={`blk-${blk.id}`}
+        className={styles.blockedCard}
+        style={{ top: `${top + 1}px`, height: `${height}px` }}
+      >
+        <span>
+          🚫 {blk.localStartTime}–{blk.localEndTime}
+          {blk.reason ? ` · ${blk.reason}` : ''}
+        </span>
+        {blk.canEdit && (
+          <button
+            type="button"
+            className={styles.blockedDeleteBtn}
+            title="Видалити блокування"
+            onClick={(e) => {
+              e.stopPropagation()
+              void handleDeleteBlocked(blk.id)
+            }}
+          >
+            ×
+          </button>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -358,8 +609,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           <button
             type="button"
             className={styles.btn}
-            aria-label="Попередній день"
-            onClick={() => setDate((d) => shiftDate(d, -1))}
+            aria-label="Попередній"
+            onClick={() => setDate((d) => shiftDate(d, viewMode === 'week' ? -7 : -1))}
           >
             ←
           </button>
@@ -373,8 +624,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           <button
             type="button"
             className={styles.btn}
-            aria-label="Наступний день"
-            onClick={() => setDate((d) => shiftDate(d, 1))}
+            aria-label="Наступний"
+            onClick={() => setDate((d) => shiftDate(d, viewMode === 'week' ? 7 : 1))}
           >
             →
           </button>
@@ -382,18 +633,54 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
 
         <div className={styles.controlsRight}>
-          {isBarberRole && (
-            <div style={{ display: 'inline-flex', gap: '4px' }}>
+          <div className={styles.segmented} role="tablist" aria-label="Режим перегляду">
+            {(
+              [
+                { key: 'day', label: 'День' },
+                { key: 'list', label: 'Перелік' },
+                { key: 'week', label: 'Тиждень' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === item.key}
+                className={`${styles.segBtn} ${viewMode === item.key ? styles.segBtnActive : ''}`}
+                onClick={() => setViewMode(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {viewMode === 'week' && allBarbers.length > 0 && (
+            <select
+              className={styles.dateInput}
+              aria-label="Майстер для тижня"
+              value={activeWeekBarberId}
+              onChange={(e) => setWeekBarberId(Number(e.target.value))}
+            >
+              {allBarbers.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {isBarberRole && viewMode !== 'week' && (
+            <div className={styles.segmented}>
               <button
                 type="button"
-                className={`${styles.btn} ${!onlyMySchedule ? styles.btnPrimary : ''}`}
+                className={`${styles.segBtn} ${!onlyMySchedule ? styles.segBtnActive : ''}`}
                 onClick={() => setOnlyMySchedule(false)}
               >
                 Весь зал
               </button>
               <button
                 type="button"
-                className={`${styles.btn} ${onlyMySchedule ? styles.btnPrimary : ''}`}
+                className={`${styles.segBtn} ${onlyMySchedule ? styles.segBtnActive : ''}`}
                 onClick={() => setOnlyMySchedule(true)}
               >
                 Мій графік
@@ -407,8 +694,70 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               checked={showCancelled}
               onChange={(e) => setShowCancelled(e.target.checked)}
             />
-            Показувати скасовані
+            Скасовані
           </label>
+
+          <div className={styles.settingsWrap}>
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => setSettingsOpen((o) => !o)}
+            >
+              ⚙ Налаштування
+            </button>
+            {settingsOpen && (
+              <div className={styles.settingsPopover}>
+                <p className={styles.popoverSectionTitle}>Кратність сітки</p>
+                <div className={styles.segmented} style={{ width: '100%', marginBottom: '12px' }}>
+                  {([15, 30] as const).map((step) => (
+                    <button
+                      key={step}
+                      type="button"
+                      style={{ flex: 1 }}
+                      className={`${styles.segBtn} ${granularity === step ? styles.segBtnActive : ''}`}
+                      onClick={() => updateSettings({ granularity: step })}
+                    >
+                      {step} хв
+                    </button>
+                  ))}
+                </div>
+
+                {!isBarberRole && allBarbers.length > 0 && (
+                  <>
+                    <p className={styles.popoverSectionTitle}>Фільтр майстрів</p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <label className={styles.toggleLabel}>
+                        <input
+                          type="checkbox"
+                          checked={hiddenBarberIds.length === 0}
+                          onChange={() => updateSettings({ hiddenBarberIds: [] })}
+                        />
+                        Усі майстри
+                      </label>
+                      {allBarbers.map((b) => {
+                        const checked = !hiddenBarberIds.includes(b.id)
+                        return (
+                          <label key={b.id} className={styles.toggleLabel}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const next = checked
+                                  ? [...hiddenBarberIds, b.id]
+                                  : hiddenBarberIds.filter((id) => id !== b.id)
+                                updateSettings({ hiddenBarberIds: next })
+                              }}
+                            />
+                            {b.name}
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {data && (
             <div className={styles.kpiRow}>
@@ -431,20 +780,226 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
       </div>
 
+      {/* Quick 7-Day Week Strip */}
+      {weekDays.length === 7 && (
+        <div className={styles.weekStrip}>
+          {weekDays.map((dayStr) => {
+            const active = dayStr === date
+            const today = dayStr === kyivNow.dateStr
+            return (
+              <button
+                key={dayStr}
+                type="button"
+                onClick={() => setDate(dayStr)}
+                className={`${styles.weekPill} ${active ? styles.weekPillActive : ''} ${
+                  today ? styles.weekPillToday : ''
+                }`}
+              >
+                <span>{formatWeekPill(dayStr)}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {loadError && <div className={styles.errorBox}>{loadError}</div>}
 
       {loading && !data ? (
         <div className={styles.emptyState}>Завантаження журналу…</div>
-      ) : barbers.length === 0 ? (
+      ) : allBarbers.length === 0 ? (
         <div className={styles.emptyState}>
           Немає активних барберів. Додайте майстрів у розділі «Барбери».
+        </div>
+      ) : viewMode === 'list' ? (
+        <div className={styles.listWrap}>
+          {(() => {
+            const dayAppts = (data?.appointments ?? []).filter(
+              (a) => a.localDate === date && (showCancelled || a.status !== 'cancelled'),
+            )
+            const dayBlocks = (data?.blockedSlots ?? []).filter((b) => b.localDate === date)
+            const barberMap = new Map(allBarbers.map((b) => [b.id, b.name]))
+
+            type ListEntry =
+              | { kind: 'appt'; startMs: number; item: ScheduleAppointment }
+              | { kind: 'blk'; startMs: number; item: ScheduleBlockedSlot }
+
+            const merged: ListEntry[] = [
+              ...dayAppts.map((item) => ({
+                kind: 'appt' as const,
+                startMs: new Date(item.startTime).getTime(),
+                item,
+              })),
+              ...dayBlocks.map((item) => ({
+                kind: 'blk' as const,
+                startMs: new Date(item.startTime).getTime(),
+                item,
+              })),
+            ].sort((a, b) => a.startMs - b.startMs)
+
+            if (merged.length === 0) {
+              return <div className={styles.emptyState}>На обраний день записів немає.</div>
+            }
+
+            return merged.map((entry) => {
+              if (entry.kind === 'blk') {
+                const blk = entry.item
+                return (
+                  <div key={`list-blk-${blk.id}`} className={styles.listRow}>
+                    <div>
+                      <strong>
+                        🚫 {blk.localStartTime}–{blk.localEndTime}
+                      </strong>{' '}
+                      · {barberMap.get(blk.barberId) ?? 'Майстер'}
+                      {blk.reason ? ` — ${blk.reason}` : ''}
+                    </div>
+                    {blk.canEdit && (
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnDanger}`}
+                        onClick={() => void handleDeleteBlocked(blk.id)}
+                      >
+                        Видалити
+                      </button>
+                    )}
+                  </div>
+                )
+              }
+
+              const appt = entry.item
+              const colorClass = styles[`color_${appt.color ?? 'default'}`]
+              return (
+                <button
+                  key={`list-appt-${appt.id}`}
+                  type="button"
+                  disabled={!appt.canEdit}
+                  onClick={() => appt.canEdit && openApptModal(appt)}
+                  className={`${styles.listRow} ${styles[`status_${appt.status}`]} ${
+                    appt.canEdit ? colorClass : styles.color_default
+                  }`}
+                >
+                  <div>
+                    <strong>
+                      {STATUS_ICONS[appt.status]} {appt.localStartTime}–{appt.localEndTime}
+                    </strong>{' '}
+                    · <strong>{appt.clientName}</strong>
+                    {appt.canEdit && appt.clientPhone ? ` (${appt.clientPhone})` : ''}
+                    <div className={styles.apptService} style={{ marginTop: '3px' }}>
+                      {barberMap.get(appt.barberId) ?? 'Майстер'} · {appt.serviceTitle}
+                      {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
+                    </div>
+                  </div>
+                  <span className={styles.kpiPill}>{STATUS_LABELS[appt.status]}</span>
+                </button>
+              )
+            })
+          })()}
+        </div>
+      ) : viewMode === 'week' ? (
+        <div className={styles.gridScroll}>
+          <div className={styles.gridContainer}>
+            <div className={styles.headerRow} style={weekColumnsStyle}>
+              <div className={styles.timeCorner}>Час</div>
+              {weekDays.map((dayStr) => {
+                const dow = getDayOfWeekFromDate(dayStr)
+                const wh = activeWeekBarber?.workingHours.find((w) => w.dayOfWeek === dow)
+                const hoursText =
+                  wh?.isWorking && wh.startTime && wh.endTime
+                    ? `${wh.startTime}–${wh.endTime}`
+                    : 'Вихідний'
+
+                return (
+                  <div key={dayStr} className={styles.barberHeader}>
+                    <div>
+                      <div className={styles.barberName}>{formatWeekPill(dayStr)}</div>
+                      <div className={styles.barberHours}>{hoursText}</div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className={styles.bodyGrid} style={weekColumnsStyle}>
+              <div className={styles.timeAxis}>
+                {timeSlots.map((slot) => (
+                  <div
+                    key={slot.label}
+                    style={{ height: `${slotHeightPx}px` }}
+                    className={`${styles.timeTick} ${slot.isHour ? '' : styles.timeTickSub}`}
+                  >
+                    {slot.isHour || granularity === 15 ? slot.label : ''}
+                  </div>
+                ))}
+              </div>
+
+              {weekDays.map((dayStr) => {
+                const dow = getDayOfWeekFromDate(dayStr)
+                const wh = activeWeekBarber?.workingHours.find((w) => w.dayOfWeek === dow)
+                const workStart =
+                  wh?.isWorking && wh.startTime ? timeToMinutes(wh.startTime) : null
+                const workEnd = wh?.isWorking && wh.endTime ? timeToMinutes(wh.endTime) : null
+                const canEditCol =
+                  !isBarberRole || activeWeekBarberId === myBarberId
+
+                const dayAppts = (data?.appointments ?? []).filter(
+                  (a) =>
+                    a.barberId === activeWeekBarberId &&
+                    a.localDate === dayStr &&
+                    (showCancelled || a.status !== 'cancelled'),
+                )
+                const dayBlocked = (data?.blockedSlots ?? []).filter(
+                  (b) => b.barberId === activeWeekBarberId && b.localDate === dayStr,
+                )
+
+                return (
+                  <div key={dayStr} className={styles.barberColumn}>
+                    {timeSlots.map((slot) => {
+                      const isOff =
+                        workStart === null ||
+                        workEnd === null ||
+                        slot.minutes < workStart ||
+                        slot.minutes >= workEnd
+
+                      return (
+                        <div
+                          key={slot.label}
+                          style={{
+                            height: `${slotHeightPx}px`,
+                            ...(canEditCol ? {} : { cursor: 'default' }),
+                          }}
+                          role={canEditCol ? 'button' : undefined}
+                          tabIndex={canEditCol ? 0 : undefined}
+                          onClick={
+                            canEditCol
+                              ? () => openCreateModal(activeWeekBarberId, dayStr, slot.label)
+                              : undefined
+                          }
+                          className={`${styles.slotCell} ${
+                            slot.isHour ? '' : styles.slotCellSub
+                          } ${isOff ? styles.slotCellOff : ''}`}
+                        />
+                      )
+                    })}
+
+                    {dayStr === kyivNow.dateStr && nowOffsetPx !== null && (
+                      <div className={styles.nowLine} style={{ top: `${nowOffsetPx}px` }}>
+                        <span className={styles.nowDot} />
+                      </div>
+                    )}
+
+                    {dayBlocked.map(renderBlockedCard)}
+                    {dayAppts.map(renderApptCard)}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         </div>
       ) : (
         <div className={styles.gridScroll}>
           <div className={styles.gridContainer}>
-            <div className={styles.headerRow} style={gridColumnsStyle}>
+            <div className={styles.headerRow} style={dayColumnsStyle}>
               <div className={styles.timeCorner}>Час</div>
-              {barbers.map((barber) => {
+              {visibleBarbers.map((barber) => {
                 const wh = barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
                 const hoursText =
                   wh?.isWorking && wh.startTime && wh.endTime
@@ -470,19 +1025,20 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               })}
             </div>
 
-            <div className={styles.bodyGrid} style={gridColumnsStyle}>
+            <div className={styles.bodyGrid} style={dayColumnsStyle}>
               <div className={styles.timeAxis}>
-                {TIME_SLOTS.map((slot) => (
+                {timeSlots.map((slot) => (
                   <div
                     key={slot.label}
-                    className={`${styles.timeTick} ${slot.isHalfHour ? styles.timeTickHalf : ''}`}
+                    style={{ height: `${slotHeightPx}px` }}
+                    className={`${styles.timeTick} ${slot.isHour ? '' : styles.timeTickSub}`}
                   >
-                    {slot.isHalfHour ? '' : slot.label}
+                    {slot.isHour || granularity === 15 ? slot.label : ''}
                   </div>
                 ))}
               </div>
 
-              {barbers.map((barber) => {
+              {visibleBarbers.map((barber) => {
                 const canEditColumn = !isBarberRole || barber.id === myBarberId
                 const wh = barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
                 const workStart =
@@ -499,7 +1055,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
                 return (
                   <div key={barber.id} className={styles.barberColumn}>
-                    {TIME_SLOTS.map((slot) => {
+                    {timeSlots.map((slot) => {
                       const isOff =
                         workStart === null ||
                         workEnd === null ||
@@ -513,142 +1069,39 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                           tabIndex={canEditColumn ? 0 : undefined}
                           aria-label={canEditColumn ? `${barber.name}, ${slot.label}` : undefined}
                           onClick={
-                            canEditColumn ? () => openCreateModal(barber.id, slot.label) : undefined
+                            canEditColumn
+                              ? () => openCreateModal(barber.id, date, slot.label)
+                              : undefined
                           }
                           onKeyDown={
                             canEditColumn
                               ? (e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault()
-                                    openCreateModal(barber.id, slot.label)
+                                    openCreateModal(barber.id, date, slot.label)
                                   }
                                 }
                               : undefined
                           }
-                          style={canEditColumn ? undefined : { cursor: 'default' }}
+                          style={{
+                            height: `${slotHeightPx}px`,
+                            ...(canEditColumn ? {} : { cursor: 'default' }),
+                          }}
                           className={`${styles.slotCell} ${
-                            slot.isHalfHour ? styles.slotCellHalf : ''
+                            slot.isHour ? '' : styles.slotCellSub
                           } ${isOff ? styles.slotCellOff : ''}`}
                         />
                       )
                     })}
 
-                    {nowOffsetPx !== null && (
+                    {isToday && nowOffsetPx !== null && (
                       <div className={styles.nowLine} style={{ top: `${nowOffsetPx}px` }}>
                         <span className={styles.nowDot} />
                       </div>
                     )}
 
-                    {barberBlocked.map((blk) => {
-                      const sMins = Math.max(timeToMinutes(blk.localStartTime), GRID_START_MINUTES)
-                      const eMins = Math.min(timeToMinutes(blk.localEndTime), GRID_END_MINUTES)
-                      if (eMins <= sMins) return null
-                      const top = ((sMins - GRID_START_MINUTES) / SLOT_MINUTES) * SLOT_HEIGHT_PX
-                      const height = Math.max(
-                        ((eMins - sMins) / SLOT_MINUTES) * SLOT_HEIGHT_PX - 2,
-                        24,
-                      )
-
-                      return (
-                        <div
-                          key={`blk-${blk.id}`}
-                          className={styles.blockedCard}
-                          style={{ top: `${top + 1}px`, height: `${height}px` }}
-                        >
-                          <span>
-                            🚫 {blk.localStartTime}–{blk.localEndTime}
-                            {blk.reason ? ` · ${blk.reason}` : ''}
-                          </span>
-                          {blk.canEdit && (
-                            <button
-                              type="button"
-                              className={styles.blockedDeleteBtn}
-                              title="Видалити блокування"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void handleDeleteBlocked(blk.id)
-                              }}
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
-                      )
-                    })}
-
-                    {barberAppts.map((appt) => {
-                      const sMins = Math.max(timeToMinutes(appt.localStartTime), GRID_START_MINUTES)
-                      const eMins = Math.min(timeToMinutes(appt.localEndTime), GRID_END_MINUTES)
-                      const durationMinutes = Math.max(eMins - sMins, appt.serviceDuration)
-                      const isCompact = durationMinutes <= 45
-                      const top = ((sMins - GRID_START_MINUTES) / SLOT_MINUTES) * SLOT_HEIGHT_PX
-                      const height = Math.max(
-                        ((Math.max(eMins, sMins + 30) - sMins) / SLOT_MINUTES) * SLOT_HEIGHT_PX - 2,
-                        48,
-                      )
-                      const cardTitle = appt.canEdit
-                        ? `${appt.localStartTime}–${appt.localEndTime} · ${appt.clientName} · ${appt.serviceTitle} · ${STATUS_LABELS[appt.status]}`
-                        : `${appt.localStartTime}–${appt.localEndTime} · Зайнято`
-
-                      if (!appt.canEdit) {
-                        return (
-                          <div
-                            key={`appt-${appt.id}`}
-                            title={cardTitle}
-                            className={`${styles.apptCard} ${styles.status_cancelled}`}
-                            style={{ top: `${top + 1}px`, height: `${height}px`, cursor: 'default' }}
-                          >
-                            <div className={styles.apptCompactLine1}>
-                              {appt.localStartTime}–{appt.localEndTime} · <strong>Зайнято</strong>
-                            </div>
-                          </div>
-                        )
-                      }
-
-                      return (
-                        <button
-                          key={`appt-${appt.id}`}
-                          type="button"
-                          title={cardTitle}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            openApptModal(appt)
-                          }}
-                          className={`${styles.apptCard} ${
-                            isCompact ? '' : styles.apptCardStandard
-                          } ${styles[`status_${appt.status}`]}`}
-                          style={{ top: `${top + 1}px`, height: `${height}px` }}
-                        >
-                          {isCompact ? (
-                            <>
-                              <div className={styles.apptCompactLine1}>
-                                {appt.localStartTime}–{appt.localEndTime} ·{' '}
-                                <strong>{appt.clientName}</strong>
-                              </div>
-                              <div className={styles.apptService}>
-                                {appt.serviceTitle}
-                                {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <div className={styles.apptHeader}>
-                                <span>
-                                  {appt.localStartTime}–{appt.localEndTime}
-                                </span>
-                                <span className={styles.badge}>{STATUS_LABELS[appt.status]}</span>
-                              </div>
-                              <div className={styles.apptClient}>{appt.clientName}</div>
-                              <div className={styles.apptService}>
-                                {appt.serviceTitle}
-                                {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
-                              </div>
-                              {appt.notes && <div className={styles.apptNotes}>{appt.notes}</div>}
-                            </>
-                          )}
-                        </button>
-                      )
-                    })}
+                    {barberBlocked.map(renderBlockedCard)}
+                    {barberAppts.map(renderApptCard)}
                   </div>
                 )
               })}
@@ -668,7 +1121,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
               <h3 className={styles.modalTitle}>
-                {barbers.find((b) => b.id === createModal.barberId)?.name} · {date},{' '}
+                {allBarbers.find((b) => b.id === createModal.barberId)?.name} · {createModal.date},{' '}
                 {createModal.startTime}
               </h3>
               <button type="button" className={styles.btn} onClick={() => setCreateModal(null)}>
@@ -704,6 +1157,31 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             {modalError && <div className={styles.errorBox}>{modalError}</div>}
 
             <form onSubmit={handleCreateSubmit}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: '8px' }}>
+                <div className={styles.field}>
+                  <label className={styles.label}>Дата</label>
+                  <input
+                    type="date"
+                    className={styles.input}
+                    value={createModal.date}
+                    onChange={(e) =>
+                      e.target.value &&
+                      setCreateModal((m) => (m ? { ...m, date: e.target.value } : null))
+                    }
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Початок</label>
+                  <input
+                    className={styles.input}
+                    value={createModal.startTime}
+                    onChange={(e) =>
+                      setCreateModal((m) => (m ? { ...m, startTime: e.target.value } : null))
+                    }
+                  />
+                </div>
+              </div>
+
               {createModal.tab === 'appointment' ? (
                 <>
                   <div className={styles.field}>
@@ -748,6 +1226,24 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                       value={createNotes}
                       onChange={(e) => setCreateNotes(e.target.value)}
                     />
+                  </div>
+                  <div className={styles.field}>
+                    <span className={styles.label}>Колір запису</span>
+                    <div className={styles.swatches}>
+                      {COLOR_SWATCHES.map((sw) => (
+                        <button
+                          key={sw.key}
+                          type="button"
+                          title={sw.label}
+                          aria-label={sw.label}
+                          onClick={() => setCreateColor(sw.key)}
+                          className={`${styles.swatchBtn} ${
+                            createColor === sw.key ? styles.swatchBtnActive : ''
+                          }`}
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                      ))}
+                    </div>
                   </div>
                 </>
               ) : (
@@ -805,6 +1301,30 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               </button>
             </div>
 
+            <div className={styles.segmented} style={{ width: '100%', marginBottom: '14px' }}>
+              {(
+                [
+                  { key: 'pending', label: 'Очікує' },
+                  { key: 'confirmed', label: 'Підтверджено' },
+                  { key: 'no_show', label: "Не з'явився" },
+                  { key: 'cancelled', label: 'Скасовано' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  disabled={saving}
+                  style={{ flex: 1 }}
+                  className={`${styles.segBtn} ${
+                    selectedAppt.status === st.key ? styles.segBtnActive : ''
+                  }`}
+                  onClick={() => void handlePatchAppointment({ status: st.key })}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
             <p style={{ margin: '0 0 6px', fontSize: '15px', fontWeight: 700 }}>
               {selectedAppt.clientName}
             </p>
@@ -820,65 +1340,29 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             </p>
             <p style={{ margin: '0 0 12px', fontSize: '13px', opacity: 0.85 }}>
               ✂️ {selectedAppt.serviceTitle} ({selectedAppt.serviceDuration} хв ·{' '}
-              {selectedAppt.servicePrice} ₴) · <b>{STATUS_LABELS[selectedAppt.status]}</b>
+              {selectedAppt.servicePrice ?? 0} ₴)
             </p>
 
             {modalError && <div className={styles.errorBox}>{modalError}</div>}
 
-            <div className={styles.statusActions}>
-              {selectedAppt.status === 'pending' && (
-                <>
+            <div className={styles.field}>
+              <span className={styles.label}>Колір запису</span>
+              <div className={styles.swatches}>
+                {COLOR_SWATCHES.map((sw) => (
                   <button
+                    key={sw.key}
                     type="button"
                     disabled={saving}
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    onClick={() => void handlePatchAppointment({ status: 'confirmed' })}
-                  >
-                    ✅ Підтвердити
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className={`${styles.btn} ${styles.btnDanger}`}
-                    onClick={() => void handlePatchAppointment({ status: 'cancelled' })}
-                  >
-                    ❌ Скасувати
-                  </button>
-                </>
-              )}
-              {selectedAppt.status === 'confirmed' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className={styles.btn}
-                    onClick={() => void handlePatchAppointment({ status: 'no_show' })}
-                  >
-                    🚫 Не з&apos;явився
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className={`${styles.btn} ${styles.btnDanger}`}
-                    onClick={() => void handlePatchAppointment({ status: 'cancelled' })}
-                  >
-                    ❌ Скасувати
-                  </button>
-                </>
-              )}
-              {(selectedAppt.status === 'cancelled' ||
-                selectedAppt.status === 'no_show' ||
-                selectedAppt.status === 'completed') && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  style={{ gridColumn: '1 / -1' }}
-                  onClick={() => void handlePatchAppointment({ status: 'confirmed' })}
-                >
-                  ↺ Відновити
-                </button>
-              )}
+                    title={sw.label}
+                    aria-label={sw.label}
+                    onClick={() => void handlePatchAppointment({ color: sw.key }, false)}
+                    className={`${styles.swatchBtn} ${
+                      (selectedAppt.color ?? 'default') === sw.key ? styles.swatchBtnActive : ''
+                    }`}
+                    style={{ backgroundColor: sw.hex }}
+                  />
+                ))}
+              </div>
             </div>
 
             <div className={styles.field}>
@@ -889,15 +1373,21 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                 value={editNotes}
                 onChange={(e) => setEditNotes(e.target.value)}
               />
-              <button
-                type="button"
-                disabled={saving}
-                className={styles.btn}
-                style={{ marginTop: '6px' }}
-                onClick={() => void handlePatchAppointment({ notes: editNotes }, false)}
-              >
-                Зберегти нотатку
-              </button>
+              <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  disabled={saving}
+                  className={styles.btn}
+                  onClick={() => void handlePatchAppointment({ notes: editNotes }, false)}
+                >
+                  Зберегти нотатку
+                </button>
+                {selectedAppt.canEdit && (
+                  <button type="button" className={styles.btn} onClick={handleDuplicateAppt}>
+                    ⧉ Дублювати запис (+7 дн)
+                  </button>
+                )}
+              </div>
             </div>
 
             <div
@@ -941,7 +1431,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                   onClick={() =>
                     void handlePatchAppointment({
                       ...(isBarberRole ? {} : { barberId: rescheduleBarberId }),
-                      date,
+                      date: selectedAppt.localDate || date,
                       startTime: rescheduleTime,
                     })
                   }

@@ -244,6 +244,7 @@ export interface Appointment {
    * Snapshotted automatically from barber grade at booking time.
    */
   price?: number | null;
+  color?: ('default' | 'peach' | 'amber' | 'mint' | 'sky' | 'indigo' | 'rose') | null;
   status: 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled';
   updatedAt: string;
   createdAt: string;
@@ -490,6 +491,7 @@ export interface AppointmentsSelect<T extends boolean = true> {
   clientTelegram?: T;
   notes?: T;
   price?: T;
+  color?: T;
   status?: T;
   updatedAt?: T;
   createdAt?: T;

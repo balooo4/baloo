@@ -1,5 +1,5 @@
 .wrapper {
-  padding: 20px 24px 40px;
+  padding: 18px 22px 40px;
   color: var(--theme-text);
   font-family: var(--font-body, system-ui, -apple-system, sans-serif);
 }
@@ -9,9 +9,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-  padding: 14px 16px;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--theme-elevation-150);
   border-radius: 6px;
   background: var(--theme-elevation-50);
@@ -29,12 +29,12 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 12px;
+  padding: 6px 11px;
   border: 1px solid var(--theme-elevation-200);
   border-radius: 4px;
   background: var(--theme-elevation-100);
   color: var(--theme-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -59,19 +59,47 @@
   color: #fca5a5;
 }
 
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--theme-elevation-200);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--theme-elevation-0);
+}
+
+.segBtn {
+  border: none;
+  border-right: 1px solid var(--theme-elevation-150);
+  background: transparent;
+  color: var(--theme-elevation-700);
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segBtn:last-child {
+  border-right: none;
+}
+
+.segBtnActive {
+  background: #c8a26a;
+  color: #0b0b0d;
+}
+
 .dateInput {
-  padding: 6px 10px;
+  padding: 5px 9px;
   border: 1px solid var(--theme-elevation-200);
   border-radius: 4px;
   background: var(--theme-input-bg, var(--theme-elevation-0));
   color: var(--theme-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .dateLabel {
-  margin-left: 6px;
-  font-size: 14px;
+  margin-left: 4px;
+  font-size: 13.5px;
   font-weight: 600;
   text-transform: capitalize;
   color: var(--theme-elevation-700);
@@ -81,29 +109,55 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .toggleLabel {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--theme-elevation-700);
   cursor: pointer;
+}
+
+.settingsWrap {
+  position: relative;
+}
+
+.settingsPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 260px;
+  padding: 14px;
+  border: 1px solid var(--theme-elevation-200);
+  border-radius: 6px;
+  background: var(--theme-elevation-50);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+
+.popoverSectionTitle {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--theme-elevation-500);
+  margin: 0 0 8px;
 }
 
 .kpiRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .kpiPill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 5px;
+  padding: 5px 9px;
   border: 1px solid var(--theme-elevation-150);
   border-radius: 4px;
   background: var(--theme-elevation-0);
@@ -115,6 +169,43 @@
   color: #c8a26a;
 }
 
+.weekStrip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.weekPill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 6px;
+  border: 1px solid var(--theme-elevation-150);
+  border-radius: 5px;
+  background: var(--theme-elevation-50);
+  color: var(--theme-elevation-700);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.weekPill:hover {
+  border-color: #c8a26a;
+}
+
+.weekPillActive {
+  border-color: #c8a26a;
+  background: #c8a26a;
+  color: #0b0b0d;
+}
+
+.weekPillToday:not(.weekPillActive) {
+  border-color: rgba(200, 162, 106, 0.65);
+  color: var(--theme-text);
+}
+
 .gridScroll {
   overflow-x: auto;
   border: 1px solid var(--theme-elevation-150);
@@ -123,7 +214,7 @@
 }
 
 .gridContainer {
-  min-width: 720px;
+  min-width: 760px;
 }
 
 .headerRow {
@@ -136,7 +227,7 @@
 }
 
 .timeCorner {
-  padding: 12px 8px;
+  padding: 10px 6px;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -150,7 +241,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 10px;
   border-right: 1px solid var(--theme-elevation-150);
 }
 
@@ -159,8 +250,8 @@
 }
 
 .avatar {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 9999px;
   border: 1px solid rgba(200, 162, 106, 0.5);
   background: var(--theme-elevation-100);
@@ -168,7 +259,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   overflow: hidden;
   flex-shrink: 0;
@@ -181,7 +272,7 @@
 }
 
 .barberName {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -203,17 +294,17 @@
 }
 
 .timeTick {
-  height: 54px;
-  padding: 4px 8px 0;
+  padding: 3px 8px 0;
   font-size: 11px;
   font-weight: 600;
-  color: var(--theme-elevation-500);
+  color: var(--theme-elevation-600);
   border-bottom: 1px solid var(--theme-elevation-100);
   text-align: right;
   box-sizing: border-box;
 }
 
-.timeTickHalf {
+.timeTickSub {
+  font-size: 10px;
   color: var(--theme-elevation-400);
   font-weight: 400;
   border-bottom-style: dashed;
@@ -229,14 +320,13 @@
 }
 
 .slotCell {
-  height: 54px;
   border-bottom: 1px solid var(--theme-elevation-100);
   box-sizing: border-box;
   cursor: pointer;
   transition: background-color 0.12s ease;
 }
 
-.slotCellHalf {
+.slotCellSub {
   border-bottom-style: dashed;
 }
 
@@ -279,7 +369,7 @@
   left: 4px;
   right: 4px;
   z-index: 3;
-  border-radius: 4px;
+  border-radius: 5px;
   border: 1px dashed var(--theme-elevation-300);
   background: repeating-linear-gradient(
     -45deg,
@@ -300,7 +390,7 @@
 
 .blockedDeleteBtn {
   border: none;
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(239, 68, 68, 0.22);
   color: #fca5a5;
   border-radius: 3px;
   width: 18px;
@@ -312,87 +402,127 @@
   flex-shrink: 0;
 }
 
+/* Two-Tone Appointment Cards (CSS-Variable Driven) */
 .apptCard {
+  --status-accent: #c8a26a;
+  --status-header-bg: rgba(200, 162, 106, 0.85);
+  --status-header-fg: #0b0b0d;
+  --card-body-bg: var(--theme-elevation-50);
+
   position: absolute;
   left: 4px;
   right: 4px;
   z-index: 4;
   box-sizing: border-box;
-  border: none;
+  border: 1px solid var(--theme-elevation-200);
+  border-left: 3px solid var(--status-accent);
   border-radius: 5px;
-  border-left: 3px solid #c8a26a;
-  padding: 4px 8px;
-  line-height: 1.2;
+  padding: 0;
+  background: var(--card-body-bg);
+  color: var(--theme-text);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  color: var(--theme-text);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
-.apptCardStandard {
-  justify-content: flex-start;
-  padding: 6px 8px;
-}
-
 .status_pending {
-  background: rgba(245, 158, 11, 0.18);
-  border-color: #f59e0b;
+  --status-accent: #a855f7;
+  --status-header-bg: rgba(168, 85, 247, 0.88);
+  --status-header-fg: #ffffff;
 }
 
 .status_confirmed {
-  background: rgba(59, 130, 246, 0.18);
-  border-color: #3b82f6;
+  --status-accent: #10b981;
+  --status-header-bg: rgba(16, 185, 129, 0.88);
+  --status-header-fg: #052e16;
 }
 
 .status_completed {
-  background: rgba(34, 197, 94, 0.18);
-  border-color: #22c55e;
+  --status-accent: #3b82f6;
+  --status-header-bg: rgba(59, 130, 246, 0.88);
+  --status-header-fg: #ffffff;
 }
 
 .status_no_show {
-  background: rgba(244, 63, 94, 0.18);
-  border-color: #f43f5e;
+  --status-accent: #f43f5e;
+  --status-header-bg: rgba(244, 63, 94, 0.88);
+  --status-header-fg: #ffffff;
 }
 
 .status_cancelled {
-  background: rgba(113, 113, 122, 0.16);
-  border-color: #71717a;
-  opacity: 0.72;
+  --status-accent: #71717a;
+  --status-header-bg: rgba(113, 113, 122, 0.72);
+  --status-header-fg: #ffffff;
+  opacity: 0.76;
 }
 
-.apptHeader {
+.color_default {
+  --card-body-bg: var(--theme-elevation-50);
+}
+.color_peach {
+  --card-body-bg: rgba(251, 146, 60, 0.14);
+}
+.color_amber {
+  --card-body-bg: rgba(245, 158, 11, 0.15);
+}
+.color_mint {
+  --card-body-bg: rgba(16, 185, 129, 0.14);
+}
+.color_sky {
+  --card-body-bg: rgba(56, 189, 248, 0.14);
+}
+.color_indigo {
+  --card-body-bg: rgba(129, 140, 248, 0.16);
+}
+.color_rose {
+  --card-body-bg: rgba(244, 63, 94, 0.14);
+}
+
+.apptStrip {
+  height: 19px;
+  padding: 0 7px;
+  background: var(--status-header-bg);
+  color: var(--status-header-fg);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.apptBody {
+  flex: 1;
+  padding: 3px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  overflow: hidden;
+  line-height: 1.2;
+}
+
+.apptBodyStandard {
+  justify-content: flex-start;
+  padding: 5px 7px;
+  gap: 2px;
 }
 
 .apptClient {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.apptCompactLine1 {
-  font-size: 11px;
-  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .apptService {
-  font-size: 11px;
-  line-height: 1.2;
+  font-size: 10.5px;
   color: var(--theme-elevation-700);
   white-space: nowrap;
   overflow: hidden;
@@ -401,20 +531,57 @@
 
 .apptNotes {
   font-size: 10px;
-  line-height: 1.2;
   color: var(--theme-elevation-500);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.badge {
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
+/* List View */
+.listWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.listRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-elevation-150);
+  border-left: 4px solid var(--status-accent, #c8a26a);
+  border-radius: 6px;
+  background: var(--card-body-bg, var(--theme-elevation-50));
+  color: var(--theme-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.listRow:hover {
+  border-color: #c8a26a;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.swatchBtn {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 2px solid var(--theme-elevation-250);
+  cursor: pointer;
+}
+
+.swatchBtnActive {
+  border-color: #c8a26a;
+  box-shadow: 0 0 0 2px #0b0b0d, 0 0 0 4px #c8a26a;
 }
 
 .modalBackdrop {
@@ -430,7 +597,7 @@
 
 .modalCard {
   width: 100%;
-  max-width: 480px;
+  max-width: 500px;
   max-height: 90vh;
   overflow-y: auto;
   border-radius: 8px;
@@ -448,7 +615,7 @@
 }
 
 .modalTitle {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   margin: 0;
 }
@@ -493,13 +660,6 @@
   background: rgba(239, 68, 68, 0.14);
   color: #fca5a5;
   font-size: 12px;
-}
-
-.statusActions {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin: 12px 0;
 }
 
 .emptyState {
