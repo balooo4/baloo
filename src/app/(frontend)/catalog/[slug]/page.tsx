@@ -4,6 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { AddToCartButton } from '@/components/AddToCartButton'
 import {
   formatPriceUah,
   getMediaUrl,
@@ -56,7 +57,8 @@ export default async function ProductDetailPage({
     notFound()
   }
 
-  const inStock = product.inStock !== false
+  const stockQuantity = Math.max(0, product.stockQuantity ?? 0)
+  const inStock = product.inStock !== false && stockQuantity > 0
   const images = (product.images ?? [])
     .map((row) => {
       const url = getMediaUrl(row.image)
@@ -172,32 +174,47 @@ export default async function ProductDetailPage({
               )}
             </div>
 
-            <div className="mt-10 rounded-sm border border-white/10 bg-[#141418] p-6">
-              <p className="text-sm font-semibold text-[#F5F5F7]">
-                Придбати в барбершопі або замовити за телефоном / Instagram
-              </p>
-              <p className="mt-1.5 text-xs text-zinc-400">
-                Забирайте безпосередньо під час візиту або напишіть нам для резерву.
-              </p>
-              <div className="mt-5 flex flex-wrap gap-3">
-                {settings.phone && (
-                  <a
-                    href={`tel:${settings.phone.replace(/[^\d+]/g, '')}`}
-                    className="inline-flex items-center justify-center rounded-sm bg-[#C8A26A] px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#0B0B0D] transition-colors hover:bg-[#D8B580]"
-                  >
-                    Зателефонувати
-                  </a>
-                )}
-                {settings.instagramUrl && (
-                  <a
-                    href={settings.instagramUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center rounded-sm border border-white/15 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#F5F5F7] transition-colors hover:border-[#C8A26A] hover:text-[#C8A26A]"
-                  >
-                    Написати в Instagram
-                  </a>
-                )}
+            <div className="mt-8 space-y-4">
+              <AddToCartButton
+                product={{
+                  id: product.id,
+                  slug: product.slug,
+                  title: product.title,
+                  price: product.price,
+                  volume: product.volume ?? null,
+                  imageUrl: images[0]?.url ?? null,
+                  stockQuantity,
+                  inStock,
+                }}
+              />
+
+              <div className="rounded-sm border border-white/10 bg-[#141418] p-6">
+                <p className="text-sm font-semibold text-[#F5F5F7]">
+                  Або замовте телефоном / в Instagram
+                </p>
+                <p className="mt-1.5 text-xs text-zinc-400">
+                  Забирайте безпосередньо під час візиту або оформлюйте доставку Новою Поштою.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  {settings.phone && (
+                    <a
+                      href={`tel:${settings.phone.replace(/[^\d+]/g, '')}`}
+                      className="inline-flex items-center justify-center rounded-sm border border-white/15 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#F5F5F7] transition-colors hover:border-[#C8A26A] hover:text-[#C8A26A]"
+                    >
+                      Зателефонувати
+                    </a>
+                  )}
+                  {settings.instagramUrl && (
+                    <a
+                      href={settings.instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center rounded-sm border border-white/15 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#F5F5F7] transition-colors hover:border-[#C8A26A] hover:text-[#C8A26A]"
+                    >
+                      Написати в Instagram
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
           </div>

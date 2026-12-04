@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { kyivDateTimeToUtc } from '../availability'
 import {
+  buildAdminOrderKeyboard,
   buildBarberAppointmentKeyboard,
+  formatAdminOrderMessage,
   formatBarberAppointmentMessage,
   formatNewAppointmentMessage,
   parseBlockTimeRange,
@@ -109,5 +111,41 @@ describe('formatBarberAppointmentMessage & buildBarberAppointmentKeyboard', () =
     expect(buildBarberAppointmentKeyboard(42, 'completed').inline_keyboard).toEqual([])
     expect(buildBarberAppointmentKeyboard(42, 'cancelled').inline_keyboard).toEqual([])
     expect(buildBarberAppointmentKeyboard(42, 'no_show').inline_keyboard).toEqual([])
+  })
+})
+
+describe('formatAdminOrderMessage & buildAdminOrderKeyboard', () => {
+  it('formats order items, delivery, and status cleanly with HTML escaping', () => {
+    const msg = formatAdminOrderMessage({
+      orderNumber: 'BAL-1007',
+      status: 'confirmed',
+      deliveryType: 'nova_poshta',
+      deliveryAddress: 'м. Київ, відділення №12',
+      items: [
+        { productTitle: 'Глина <Matte>', quantity: 2, unitPrice: 550, lineTotal: 1100 },
+      ],
+      totalAmount: 1100,
+      customerName: 'Дмитро',
+      customerPhone: '+380671234567',
+      comment: 'Зателефонуйте після 15:00',
+    })
+
+    expect(msg).toContain('🛒 <b>Замовлення BAL-1007</b>')
+    expect(msg).toContain('Глина &lt;Matte&gt; × 2 = 1')
+    expect(msg).toContain('Нова Пошта — м. Київ, відділення №12')
+    expect(msg).toContain('<b>Статус:</b> ✅ Підтверджено')
+    expect(msg).toContain('Зателефонуйте після 15:00')
+  })
+
+  it('builds appropriate admin order keyboards per status', () => {
+    expect(buildAdminOrderKeyboard(7, 'new').inline_keyboard).toHaveLength(2)
+    expect(buildAdminOrderKeyboard(7, 'confirmed').inline_keyboard).toEqual([
+      [
+        { text: '📦 Видано', callback_data: 'order:complete:7' },
+        { text: '❌ Скасувати', callback_data: 'order:cancel:7' },
+      ],
+    ])
+    expect(buildAdminOrderKeyboard(7, 'completed').inline_keyboard).toEqual([])
+    expect(buildAdminOrderKeyboard(7, 'cancelled').inline_keyboard).toEqual([])
   })
 })

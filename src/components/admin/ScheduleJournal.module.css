@@ -454,6 +454,10 @@ select.dateInput {
 }
 
 .timeCorner {
+  position: sticky;
+  left: 0;
+  z-index: 25;
+  background: var(--theme-elevation-50);
   padding: 10px 6px;
   font-size: 11px;
   font-weight: 700;
@@ -539,6 +543,9 @@ select.dateInput {
 }
 
 .timeAxis {
+  position: sticky;
+  left: 0;
+  z-index: 15;
   border-right: 1px solid var(--theme-elevation-150);
   background: var(--theme-elevation-50);
 }
@@ -1106,4 +1113,63 @@ select.dateInput {
   text-align: center;
   color: var(--theme-elevation-500);
   font-size: 14px;
+}
+
+@media (max-width: 768px) {
+  .wrapper {
+    padding: 12px 10px 28px;
+  }
+
+  .topBar {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .dateControls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .kpiRow {
+    width: 100%;
+  }
+
+  .kpiPill {
+    white-space: nowrap;
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+
+  .weekStrip {
+    overflow-x: auto;
+    grid-template-columns: repeat(7, minmax(82px, 1fr));
+  }
+
+  .listSubBar {
+    padding: 10px;
+  }
+
+  .listRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .calendarPopover {
+    width: min(296px, calc(100vw - 32px));
+  }
+
+  .modalBackdrop {
+    padding: 10px;
+  }
+
+  .modalCard {
+    max-height: 92dvh;
+    padding: 16px;
+  }
+
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
 }

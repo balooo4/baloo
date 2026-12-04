@@ -279,3 +279,119 @@ export async function syncBarberAppointmentTelegramMessage(
   const keyboard = buildBarberAppointmentKeyboard(input.appointmentId, input.status)
   return editTelegramMessage(input.telegramChatId, input.telegramMessageId, text, keyboard)
 }
+
+export type OrderTelegramStatus = 'new' | 'confirmed' | 'completed' | 'cancelled'
+
+export type OrderTelegramInput = {
+  orderId: number
+  orderNumber: string
+  telegramChatId: string
+  status: OrderTelegramStatus
+  deliveryType: 'pickup' | 'nova_poshta'
+  deliveryAddress?: string | null
+  items: Array<{
+    productTitle: string
+    quantity: number
+    unitPrice: number
+    lineTotal: number
+  }>
+  totalAmount: number
+  customerName: string
+  customerPhone: string
+  comment?: string | null
+}
+
+const ORDER_STATUS_LINES: Record<OrderTelegramStatus, string | null> = {
+  new: null,
+  confirmed: '✅ Підтверджено',
+  completed: '📦 Видано',
+  cancelled: '❌ Скасовано',
+}
+
+export function buildAdminOrderKeyboard(
+  orderId: number,
+  status: OrderTelegramStatus,
+): { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } {
+  if (status === 'new') {
+    return {
+      inline_keyboard: [
+        [
+          { text: '✅ Підтвердити', callback_data: `order:confirm:${orderId}` },
+          { text: '📦 Видано', callback_data: `order:complete:${orderId}` },
+        ],
+        [{ text: '❌ Скасувати', callback_data: `order:cancel:${orderId}` }],
+      ],
+    }
+  }
+
+  if (status === 'confirmed') {
+    return {
+      inline_keyboard: [
+        [
+          { text: '📦 Видано', callback_data: `order:complete:${orderId}` },
+          { text: '❌ Скасувати', callback_data: `order:cancel:${orderId}` },
+        ],
+      ],
+    }
+  }
+
+  return { inline_keyboard: [] }
+}
+
+export function formatAdminOrderMessage(
+  input: Omit<OrderTelegramInput, 'orderId' | 'telegramChatId'>,
+): string {
+  const uah = new Intl.NumberFormat('uk-UA')
+  const itemLines = input.items.map(
+    (item) =>
+      `• ${escapeHtml(item.productTitle)} × ${item.quantity} = ${uah.format(item.lineTotal)} грн`,
+  )
+  const deliveryLine =
+    input.deliveryType === 'nova_poshta'
+      ? `🚚 <b>Доставка:</b> Нова Пошта — ${escapeHtml(input.deliveryAddress?.trim() || '—')}`
+      : '💈 <b>Доставка:</b> Самовивіз у барбершопі'
+
+  const lines = [
+    `🛒 <b>Замовлення ${escapeHtml(input.orderNumber)}</b>`,
+    '',
+    ...itemLines,
+    '',
+    `💰 <b>Разом:</b> ${uah.format(input.totalAmount)} грн`,
+    deliveryLine,
+    `👤 <b>Клієнт:</b> ${escapeHtml(input.customerName)}`,
+    `📞 <b>Телефон:</b> ${escapeHtml(input.customerPhone)}`,
+  ]
+
+  if (input.comment?.trim()) {
+    lines.push(`💬 <b>Коментар:</b> ${escapeHtml(input.comment.trim())}`)
+  }
+
+  const statusText = ORDER_STATUS_LINES[input.status]
+  if (statusText) {
+    lines.push('', `<b>Статус:</b> ${statusText}`)
+  }
+
+  return lines.join('\n')
+}
+
+export async function notifyAdminNewOrder(
+  input: OrderTelegramInput,
+): Promise<{ chatId: string; messageId: number } | null> {
+  const text = formatAdminOrderMessage(input)
+  const keyboard = buildAdminOrderKeyboard(input.orderId, input.status)
+  const { ok, messageId } = await sendTelegramMessageWithResult(
+    input.telegramChatId,
+    text,
+    keyboard,
+  )
+  if (!ok || messageId === null) return null
+  return { chatId: input.telegramChatId, messageId }
+}
+
+export async function syncAdminOrderTelegramMessage(
+  input: OrderTelegramInput & { telegramMessageId: number },
+): Promise<boolean> {
+  const text = formatAdminOrderMessage(input)
+  const keyboard = buildAdminOrderKeyboard(input.orderId, input.status)
+  return editTelegramMessage(input.telegramChatId, input.telegramMessageId, text, keyboard)
+}

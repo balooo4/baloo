@@ -45,7 +45,8 @@ export default async function CatalogPage() {
       categoryLabel: PRODUCT_CATEGORY_LABELS[product.category],
       price: product.price,
       volume: product.volume ?? null,
-      inStock: product.inStock !== false,
+      stockQuantity: Math.max(0, product.stockQuantity ?? 0),
+      inStock: product.inStock !== false && (product.stockQuantity ?? 0) > 0,
       imageUrl,
       imageAlt,
     }

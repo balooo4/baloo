@@ -12,7 +12,7 @@ export const Products: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'title',
-    defaultColumns: ['title', 'category', 'price', 'inStock'],
+    defaultColumns: ['title', 'category', 'price', 'stockQuantity', 'inStock'],
     group: { uk: 'Магазин', en: 'Shop' },
     hidden: hideFromBarber,
   },
@@ -21,6 +21,23 @@ export const Products: CollectionConfig = {
     create: adminOnly,
     update: adminOnly,
     delete: adminOnly,
+  },
+  hooks: {
+    beforeChange: [
+      ({ data, originalDoc }) => {
+        if (!data) return data
+        const rawQty =
+          typeof data.stockQuantity === 'number'
+            ? data.stockQuantity
+            : typeof originalDoc?.stockQuantity === 'number'
+              ? originalDoc.stockQuantity
+              : 0
+        const safeQty = Math.max(0, Math.floor(rawQty))
+        data.stockQuantity = safeQty
+        data.inStock = safeQty > 0
+        return data
+      },
+    ],
   },
   fields: [
     {
@@ -87,12 +104,28 @@ export const Products: CollectionConfig = {
       label: { uk: 'Опис', en: 'Description' },
     },
     {
+      name: 'stockQuantity',
+      type: 'number',
+      label: { uk: 'Залишок на складі (шт)', en: 'Stock quantity' },
+      defaultValue: 0,
+      min: 0,
+      required: true,
+      admin: { position: 'sidebar' },
+    },
+    {
       name: 'inStock',
       type: 'checkbox',
       label: { uk: 'В наявності', en: 'In stock' },
-      defaultValue: true,
+      defaultValue: false,
       index: true,
-      admin: { position: 'sidebar' },
+      admin: {
+        position: 'sidebar',
+        readOnly: true,
+        description: {
+          uk: 'Оновлюється автоматично: увімкнено, коли залишок > 0.',
+          en: 'Updated automatically: enabled when stock > 0.',
+        },
+      },
     },
     seoGroup(),
   ],

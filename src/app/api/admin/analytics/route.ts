@@ -220,6 +220,28 @@ export async function GET(request: Request) {
     })
   }
 
+  const completedOrdersRes = await payload.find({
+    collection: 'orders',
+    where: {
+      and: [
+        { status: { equals: 'completed' } },
+        { createdAt: { greater_than_equal: rangeStartIso } },
+        { createdAt: { less_than: rangeEndIso } },
+      ],
+    },
+    limit: 2000,
+    depth: 0,
+    overrideAccess: true,
+  })
+
+  const cosmeticsSales = {
+    completedCount: completedOrdersRes.docs.length,
+    totalAmount: completedOrdersRes.docs.reduce(
+      (sum, ord) => sum + (typeof ord.totalAmount === 'number' ? ord.totalAmount : 0),
+      0,
+    ),
+  }
+
   return NextResponse.json({
     from,
     to,
@@ -228,6 +250,7 @@ export async function GET(request: Request) {
       barberProfileId,
     },
     barberOptions: allActiveBarbersRes.docs.map((b) => ({ id: b.id, name: b.name })),
+    cosmeticsSales,
     ...analytics,
   })
 }

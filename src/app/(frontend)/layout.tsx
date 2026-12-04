@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Manrope } from 'next/font/google'
 import React from 'react'
 
+import { CartProvider } from '@/components/CartProvider'
 import { SiteFooter } from '@/components/SiteFooter'
 import { SiteHeader } from '@/components/SiteHeader'
 import { getSiteSettings, getSiteUrl } from '@/lib/storefront'
@@ -38,13 +39,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="uk" className={manrope.className}>
       <body className="flex min-h-screen flex-col bg-[#0B0B0D] text-[#F5F5F7] antialiased">
-        <SiteHeader
-          showCatalog={Boolean(settings.showCatalog)}
-          showCourses={Boolean(settings.showCourses)}
-          bookingEnabled={settings.bookingEnabled !== false}
-        />
-        <main className="flex-1">{children}</main>
-        <SiteFooter settings={settings} />
+        <CartProvider>
+          <SiteHeader
+            showCatalog={Boolean(settings.showCatalog)}
+            showCourses={Boolean(settings.showCourses)}
+            bookingEnabled={settings.bookingEnabled !== false}
+          />
+          <main className="flex-1">{children}</main>
+          <SiteFooter settings={settings} />
+        </CartProvider>
       </body>
     </html>
   )

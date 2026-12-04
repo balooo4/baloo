@@ -13,6 +13,7 @@ import { Barbers } from './collections/Barbers'
 import { BlockedSlots } from './collections/BlockedSlots'
 import { Clients } from './collections/Clients'
 import { Media } from './collections/Media'
+import { Orders } from './collections/Orders'
 import { Products } from './collections/Products'
 import { Services } from './collections/Services'
 import { Users } from './collections/Users'
@@ -89,6 +90,7 @@ export default buildConfig({
     BlockedSlots,
     WorkSchedules,
     Products,
+    Orders,
     Media,
     Users,
   ],

@@ -394,3 +394,42 @@
 :global([data-theme='light']) .goldText {
   color: #8a662e;
 }
+
+@media (max-width: 768px) {
+  .wrapper {
+    padding: 12px 10px 28px;
+  }
+
+  .topBar {
+    gap: 10px;
+  }
+
+  .controls {
+    width: 100%;
+  }
+
+  .segmented {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .dateInput,
+  .select {
+    font-size: 16px;
+  }
+
+  .floatingChartCard {
+    min-width: 180px;
+    max-width: calc(100% - 16px);
+  }
+}
+
+@media (max-width: 560px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .twoCol {
+    grid-template-columns: 1fr;
+  }
+}

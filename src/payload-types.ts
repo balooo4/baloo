@@ -75,6 +75,7 @@ export interface Config {
     'blocked-slots': BlockedSlot;
     'work-schedules': WorkSchedule;
     products: Product;
+    orders: Order;
     media: Media;
     users: User;
     'payload-kv': PayloadKv;
@@ -92,6 +93,7 @@ export interface Config {
     'blocked-slots': BlockedSlotsSelect<false> | BlockedSlotsSelect<true>;
     'work-schedules': WorkSchedulesSelect<false> | WorkSchedulesSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
+    orders: OrdersSelect<false> | OrdersSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
@@ -373,11 +375,44 @@ export interface Product {
     };
     [k: string]: unknown;
   } | null;
+  stockQuantity: number;
+  /**
+   * Updated automatically: enabled when stock > 0.
+   */
   inStock?: boolean | null;
   seo?: {
     metaTitle?: string | null;
     metaDescription?: string | null;
   };
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "orders".
+ */
+export interface Order {
+  id: number;
+  orderNumber?: string | null;
+  status: 'new' | 'confirmed' | 'completed' | 'cancelled';
+  totalAmount?: number | null;
+  deliveryType: 'pickup' | 'nova_poshta';
+  deliveryAddress?: string | null;
+  items: {
+    product: number | Product;
+    quantity: number;
+    unitPrice?: number | null;
+    lineTotal?: number | null;
+    productTitle?: string | null;
+    id?: string | null;
+  }[];
+  customerName: string;
+  customerPhone: string;
+  comment?: string | null;
+  client?: (number | null) | Client;
+  stockDeducted?: boolean | null;
+  telegramAdminChatId?: string | null;
+  telegramAdminMessageId?: number | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -466,6 +501,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'products';
         value: number | Product;
+      } | null)
+    | ({
+        relationTo: 'orders';
+        value: number | Order;
       } | null)
     | ({
         relationTo: 'media';
@@ -668,6 +707,7 @@ export interface ProductsSelect<T extends boolean = true> {
         id?: T;
       };
   description?: T;
+  stockQuantity?: T;
   inStock?: T;
   seo?:
     | T
@@ -675,6 +715,36 @@ export interface ProductsSelect<T extends boolean = true> {
         metaTitle?: T;
         metaDescription?: T;
       };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "orders_select".
+ */
+export interface OrdersSelect<T extends boolean = true> {
+  orderNumber?: T;
+  status?: T;
+  totalAmount?: T;
+  deliveryType?: T;
+  deliveryAddress?: T;
+  items?:
+    | T
+    | {
+        product?: T;
+        quantity?: T;
+        unitPrice?: T;
+        lineTotal?: T;
+        productTitle?: T;
+        id?: T;
+      };
+  customerName?: T;
+  customerPhone?: T;
+  comment?: T;
+  client?: T;
+  stockDeducted?: T;
+  telegramAdminChatId?: T;
+  telegramAdminMessageId?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -780,6 +850,10 @@ export interface SiteSetting {
   address?: string | null;
   workingHours?: string | null;
   instagramUrl?: string | null;
+  /**
+   * Receives notifications for new cosmetics orders (falls back to TELEGRAM_ADMIN_CHAT_ID).
+   */
+  ordersTelegramChatId?: string | null;
   defaultSeo?: {
     metaTitle?: string | null;
     metaDescription?: string | null;
@@ -800,6 +874,7 @@ export interface SiteSettingsSelect<T extends boolean = true> {
   address?: T;
   workingHours?: T;
   instagramUrl?: T;
+  ordersTelegramChatId?: T;
   defaultSeo?:
     | T
     | {

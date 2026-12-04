@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 import { BalooMark } from './BalooMark'
+import { useCart } from './CartProvider'
 
 type SiteHeaderProps = {
   showCatalog: boolean
@@ -13,6 +14,7 @@ type SiteHeaderProps = {
 
 export function SiteHeader({ showCatalog, showCourses, bookingEnabled }: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const { totalItems, openCart } = useCart()
 
   const navLinks = [
     { href: '/#services', label: 'Послуги' },
@@ -46,6 +48,25 @@ export function SiteHeader({ showCatalog, showCourses, bookingEnabled }: SiteHea
         </nav>
 
         <div className="flex items-center gap-3">
+          {showCatalog && (
+            <button
+              type="button"
+              onClick={openCart}
+              aria-label={`Кошик (${totalItems})`}
+              className="relative inline-flex h-9 items-center gap-1.5 rounded-sm border border-white/15 px-3 text-xs font-semibold text-[#F5F5F7] transition-colors hover:border-[#C8A26A] hover:text-[#C8A26A]"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M6 7h12l-1 13H7L6 7z" />
+                <path d="M9 7V5a3 3 0 016 0v2" />
+              </svg>
+              <span className="hidden sm:inline">Кошик</span>
+              {totalItems > 0 && (
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#C8A26A] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0B0B0D] tabular-nums">
+                  {totalItems}
+                </span>
+              )}
+            </button>
+          )}
           {bookingEnabled && (
             <Link
               href="/booking"

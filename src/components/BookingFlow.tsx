@@ -693,7 +693,7 @@ export function BookingFlow({
                           key={slot.startTime}
                           type="button"
                           onClick={() => setSelectedSlot(slot)}
-                          className={`rounded-sm border py-2.5 text-sm font-semibold transition-colors ${
+                          className={`min-h-[44px] rounded-sm border py-2.5 text-sm font-semibold transition-colors ${
                             active
                               ? 'border-[#C8A26A] bg-[#C8A26A] text-[#0B0B0D]'
                               : 'border-white/15 bg-[#0B0B0D] text-[#F5F5F7] hover:border-[#C8A26A]'
@@ -795,7 +795,7 @@ export function BookingFlow({
           <button
             type="submit"
             disabled={submitting || !selectedSlot || selectedServices.length === 0}
-            className="inline-flex items-center justify-center rounded-sm bg-[#C8A26A] px-7 py-3 text-xs font-semibold uppercase tracking-wider text-[#0B0B0D] transition-colors hover:bg-[#D8B580] disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-sm bg-[#C8A26A] px-7 py-3 text-xs font-semibold uppercase tracking-wider text-[#0B0B0D] transition-colors hover:bg-[#D8B580] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
           >
             {submitting ? 'Надсилаємо…' : 'Підтвердити запис'}
           </button>

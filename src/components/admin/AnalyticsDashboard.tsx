@@ -18,6 +18,10 @@ type AnalyticsResponse = AnalyticsResult & {
     barberProfileId: number | null
   }
   barberOptions: Array<{ id: number; name: string }>
+  cosmeticsSales?: {
+    completedCount: number
+    totalAmount: number
+  }
 }
 
 function shiftDate(dateStr: string, deltaDays: number): string {
@@ -96,8 +100,8 @@ export function AnalyticsDashboard({ initialDate }: { initialDate: string }) {
     const cardRect = cardEl.getBoundingClientRect()
     const barRect = barEl.getBoundingClientRect()
     const rawCenterX = barRect.left - cardRect.left + barRect.width / 2
-    const minX = 120
-    const maxX = Math.max(minX, cardRect.width - 120)
+    const minX = Math.min(120, Math.max(96, Math.floor(cardRect.width * 0.34)))
+    const maxX = Math.max(minX, cardRect.width - minX)
     const clampedLeft = Math.max(minX, Math.min(maxX, rawCenterX))
     const top = Math.max(12, barRect.top - cardRect.top - 8)
     return { left: clampedLeft, top }
@@ -338,6 +342,15 @@ export function AnalyticsDashboard({ initialDate }: { initialDate: string }) {
                   {data.summary.expectedCount}
                 </div>
               </div>
+              {data.cosmeticsSales && (
+                <div className={styles.kpiCard}>
+                  <div className={styles.kpiLabel}>Продажі косметики (Видано)</div>
+                  <div className={styles.kpiValue}>{fmtUah(data.cosmeticsSales.totalAmount)}</div>
+                  <div className={styles.kpiSub}>
+                    Видано замовлень: {data.cosmeticsSales.completedCount}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className={styles.kpiGrid}>

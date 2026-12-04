@@ -107,6 +107,18 @@ export const SiteSettings: GlobalConfig = {
               : 'Посилання має починатися з http:// або https://',
           admin: { placeholder: 'https://instagram.com/...' },
         },
+        {
+          name: 'ordersTelegramChatId',
+          type: 'text',
+          label: { uk: 'Telegram Chat ID для замовлень', en: 'Orders Telegram Chat ID' },
+          admin: {
+            placeholder: '123456789',
+            description: {
+              uk: 'Сюди надходитимуть сповіщення про нові замовлення косметики (якщо порожньо — використовується TELEGRAM_ADMIN_CHAT_ID).',
+              en: 'Receives notifications for new cosmetics orders (falls back to TELEGRAM_ADMIN_CHAT_ID).',
+            },
+          },
+        },
       ],
     },
     {
