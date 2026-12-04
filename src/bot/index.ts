@@ -341,9 +341,9 @@ async function main() {
   bot.command('unblock', (ctx) => sendUnblockList(ctx, payload))
   bot.hears('Розблокувати', (ctx) => sendUnblockList(ctx, payload))
 
-  // Appointment confirm / cancel inline buttons
-  bot.callbackQuery(/^appt:(confirm|cancel):(\d+)$/, async (ctx) => {
-    const action = ctx.match[1] as 'confirm' | 'cancel'
+  // Appointment confirm / complete / cancel inline buttons
+  bot.callbackQuery(/^appt:(confirm|complete|cancel):(\d+)$/, async (ctx) => {
+    const action = ctx.match[1] as 'confirm' | 'complete' | 'cancel'
     const appointmentId = Number(ctx.match[2])
 
     const appointment = await payload
@@ -363,7 +363,8 @@ async function main() {
       return
     }
 
-    const nextStatus = action === 'confirm' ? 'confirmed' : 'cancelled'
+    const nextStatus =
+      action === 'confirm' ? 'confirmed' : action === 'complete' ? 'completed' : 'cancelled'
     await payload.update({
       collection: 'appointments',
       id: appointmentId,
@@ -372,15 +373,37 @@ async function main() {
     })
 
     const statusLine =
-      action === 'confirm' ? '\n\n<b>Статус:</b> ✅ Підтверджено' : '\n\n<b>Статус:</b> ❌ Скасовано'
+      action === 'confirm'
+        ? '\n\n<b>Статус:</b> ✅ Підтверджено'
+        : action === 'complete'
+          ? '\n\n<b>Статус:</b> ✅ Завершено'
+          : '\n\n<b>Статус:</b> ❌ Скасовано'
 
-    const originalText = ctx.callbackQuery.message?.text ?? 'Запис'
-    await ctx.editMessageText(`${escapeHtml(originalText)}${statusLine}`, {
+    const rawText = ctx.callbackQuery.message?.text ?? 'Запис'
+    const baseText = rawText.replace(/\n\nСтатус:.*$/s, '')
+    const replyMarkup =
+      action === 'confirm'
+        ? {
+            inline_keyboard: [
+              [
+                { text: '✅ Завершено', callback_data: `appt:complete:${appointmentId}` },
+                { text: '❌ Скасувати', callback_data: `appt:cancel:${appointmentId}` },
+              ],
+            ],
+          }
+        : { inline_keyboard: [] }
+
+    await ctx.editMessageText(`${escapeHtml(baseText)}${statusLine}`, {
       parse_mode: 'HTML',
-      reply_markup: { inline_keyboard: [] },
+      reply_markup: replyMarkup,
     })
     await ctx.answerCallbackQuery({
-      text: action === 'confirm' ? 'Запис підтверджено' : 'Запис скасовано',
+      text:
+        action === 'confirm'
+          ? 'Запис підтверджено'
+          : action === 'complete'
+            ? 'Візит завершено'
+            : 'Запис скасовано',
     })
   })
 

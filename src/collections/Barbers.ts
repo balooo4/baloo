@@ -107,6 +107,36 @@ export const Barbers: CollectionConfig = {
       admin: { position: 'sidebar' },
     },
     {
+      name: 'commissionPercent',
+      type: 'number',
+      label: { uk: 'Індивідуальний % від послуг', en: 'Custom commission %' },
+      min: 0,
+      max: 100,
+      admin: {
+        position: 'sidebar',
+        description: {
+          uk: "Необов'язково — якщо порожньо, береться стандартний % з налаштувань сайту.",
+          en: 'Optional — falls back to the global default commission % when empty.',
+        },
+      },
+    },
+    {
+      name: 'bufferMinutes',
+      type: 'number',
+      label: { uk: 'Перерва між записами (хв)', en: 'Post-appointment buffer (min)' },
+      defaultValue: 0,
+      min: 0,
+      max: 30,
+      admin: {
+        position: 'sidebar',
+        step: 5,
+        description: {
+          uk: 'Час на прибирання та відпочинок після кожного візиту (0 — без перерв).',
+          en: 'Cleanup and rest time after each visit (0 = no buffer).',
+        },
+      },
+    },
+    {
       name: 'isActive',
       type: 'checkbox',
       label: { uk: 'Активний', en: 'Active' },

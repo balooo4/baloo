@@ -155,6 +155,14 @@ export interface Barber {
    */
   telegramChatId?: string | null;
   grade?: (number | null) | BarberGrade;
+  /**
+   * Optional — falls back to the global default commission % when empty.
+   */
+  commissionPercent?: number | null;
+  /**
+   * Cleanup and rest time after each visit (0 = no buffer).
+   */
+  bufferMinutes?: number | null;
   isActive?: boolean | null;
   /**
    * Day of week: 0 = Sunday, 1 = Monday … 6 = Saturday.
@@ -518,6 +526,8 @@ export interface BarbersSelect<T extends boolean = true> {
   bio?: T;
   telegramChatId?: T;
   grade?: T;
+  commissionPercent?: T;
+  bufferMinutes?: T;
   isActive?: T;
   workingHours?:
     | T
@@ -758,6 +768,10 @@ export interface SiteSetting {
   showCatalog?: boolean | null;
   showCourses?: boolean | null;
   bookingEnabled?: boolean | null;
+  /**
+   * Used for all barbers unless an individual percentage is set on the barber profile.
+   */
+  defaultBarberCommissionPercent?: number | null;
   phone?: string | null;
   address?: string | null;
   workingHours?: string | null;
@@ -777,6 +791,7 @@ export interface SiteSettingsSelect<T extends boolean = true> {
   showCatalog?: T;
   showCourses?: T;
   bookingEnabled?: T;
+  defaultBarberCommissionPercent?: T;
   phone?: T;
   address?: T;
   workingHours?: T;

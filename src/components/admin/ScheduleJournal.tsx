@@ -84,6 +84,7 @@ type ScheduleBarber = {
   grade?: PricedGrade | null
   gradeId?: number | null
   gradeName?: string
+  bufferMinutes?: number
   photoUrl: string | null
   workingHours: WorkingHour[]
   schedulesByDate?: Record<string, EffectiveSchedule>
@@ -264,9 +265,10 @@ function shiftMonthStr(monthStr: string, delta: number): string {
 
 function getRingColor(percent: number, isWorkingDay: boolean): string | null {
   if (!isWorkingDay || percent <= 0) return null
-  if (percent < 50) return '#22c55e'
-  if (percent <= 85) return '#f59e0b'
-  return '#f43f5e'
+  if (percent <= 25) return 'var(--baloo-ring-green, #22c55e)'
+  if (percent <= 50) return 'var(--baloo-ring-yellow, #eab308)'
+  if (percent <= 80) return 'var(--baloo-ring-orange, #f97316)'
+  return 'var(--baloo-ring-red, #ef4444)'
 }
 
 const WEEKDAY_HEADERS_UK = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'] as const
@@ -281,9 +283,19 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     setStepNav([{ label: 'Журнал записів' }])
   }, [setStepNav])
 
-  const [date, setDate] = useState(initialDate)
-  const [viewMode, setViewMode] = useState<ViewMode>('day')
-  const [weekBarberId, setWeekBarberId] = useState<number | null>(null)
+  const paramDate = searchParams.get('date')
+  const paramView = searchParams.get('view')
+  const paramBarberId = searchParams.get('barberId')
+
+  const [date, setDate] = useState(() =>
+    paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate) ? paramDate : initialDate,
+  )
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    paramView === 'list' || paramView === 'week' || paramView === 'day' ? paramView : 'day',
+  )
+  const [weekBarberId, setWeekBarberId] = useState<number | null>(() =>
+    paramBarberId && /^\d+$/.test(paramBarberId) ? Number(paramBarberId) : null,
+  )
   const [showCancelled, setShowCancelled] = useState(false)
   const [onlyMySchedule, setOnlyMySchedule] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -342,6 +354,23 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   }, [settingsOpen, calendarOpen])
 
   // Fetch month occupancy when custom calendar is open
+  const monthActorRole = scheduleState.data?.actor?.role
+  const monthMyBarberId = scheduleState.data?.actor?.barberProfileId ?? null
+  const monthAllBarbers = scheduleState.data?.barbers ?? []
+  const monthBarberScopeKey =
+    viewMode === 'week' && weekBarberId
+      ? `single:${weekBarberId}`
+      : monthActorRole === 'barber' && onlyMySchedule && monthMyBarberId
+        ? `single:${monthMyBarberId}`
+        : monthActorRole !== 'barber' &&
+            settings.hiddenBarberIds.length > 0 &&
+            monthAllBarbers.length > 0
+          ? `list:${monthAllBarbers
+              .filter((b) => !settings.hiddenBarberIds.includes(b.id))
+              .map((b) => b.id)
+              .join(',')}`
+          : 'all'
+
   useEffect(() => {
     if (!calendarOpen) return
     const controller = new AbortController()
@@ -349,8 +378,11 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       mode: 'month',
       date: `${calendarMonth}-01`,
     })
-    if (viewMode === 'week' && weekBarberId) {
-      params.set('barberId', String(weekBarberId))
+    if (monthBarberScopeKey.startsWith('single:')) {
+      params.set('barberId', monthBarberScopeKey.slice(7))
+    } else if (monthBarberScopeKey.startsWith('list:')) {
+      const ids = monthBarberScopeKey.slice(5)
+      if (ids) params.set('barberIds', ids)
     }
 
     fetch(`/api/admin/schedule?${params.toString()}`, {
@@ -369,7 +401,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       })
 
     return () => controller.abort()
-  }, [calendarOpen, calendarMonth, viewMode, weekBarberId])
+  }, [calendarOpen, calendarMonth, monthBarberScopeKey])
 
   // Load persisted journal settings after hydration
   useEffect(() => {
@@ -414,9 +446,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     tab: 'appointment' | 'blocked-slot'
   } | null>(null)
   const [createServiceIds, setCreateServiceIds] = useState<number[]>([])
-  const [clientQuery, setClientQuery] = useState('')
+  const [activeClientField, setActiveClientField] = useState<'name' | 'phone' | null>(null)
   const [clientResults, setClientResults] = useState<CrmClientSearchItem[]>([])
   const [selectedCrmClient, setSelectedCrmClient] = useState<CrmClientSearchItem | null>(null)
+  const clientAutocompleteRef = useRef<HTMLDivElement | null>(null)
   const [createName, setCreateName] = useState('')
   const [createPhone, setCreatePhone] = useState('')
   const [createTelegram, setCreateTelegram] = useState('')
@@ -434,11 +467,16 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [rescheduleBarberId, setRescheduleBarberId] = useState<number>(0)
   const [rescheduleTime, setRescheduleTime] = useState('10:00')
 
-  // Live CRM client search inside Quick Create modal
+  // Live client autocomplete on Name / Phone inside Quick Create modal
   useEffect(() => {
-    if (!createModal || createModal.tab !== 'appointment') return
-    const q = clientQuery.trim()
-    if (q.length < 2) return
+    if (!createModal || createModal.tab !== 'appointment' || !activeClientField || selectedCrmClient) {
+      return
+    }
+    const raw = activeClientField === 'name' ? createName : createPhone
+    const q = raw.trim()
+    const meetsThreshold =
+      activeClientField === 'name' ? q.length >= 2 : q.replace(/\D/g, '').length >= 3 || q.length >= 3
+    if (!meetsThreshold) return
 
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
@@ -459,7 +497,33 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [createModal, clientQuery])
+  }, [createModal, activeClientField, createName, createPhone, selectedCrmClient])
+
+  // Close client autocomplete dropdown on outside click or Escape
+  useEffect(() => {
+    if (!activeClientField) return
+    const handleMouseDown = (e: MouseEvent) => {
+      if (
+        clientAutocompleteRef.current &&
+        !clientAutocompleteRef.current.contains(e.target as Node)
+      ) {
+        setActiveClientField(null)
+        setClientResults([])
+      }
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveClientField(null)
+        setClientResults([])
+      }
+    }
+    document.addEventListener('mousedown', handleMouseDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [activeClientField])
 
   const listRange = useMemo(() => {
     if (listRangeMode === 'week') return getWeekBounds(date)
@@ -532,6 +596,24 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     setRefreshTick((t) => t + 1)
   }, [])
 
+  const handleQuickComplete = useCallback(
+    async (appointmentId: number) => {
+      try {
+        const res = await fetch('/api/admin/schedule', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ appointmentId, status: 'completed' }),
+        })
+        if (res.ok) {
+          reloadSchedule()
+        }
+      } catch {
+        // Reload still syncs state if needed
+      }
+    },
+    [reloadSchedule],
+  )
+
   // Pre-fill Create Appointment modal when navigated from Clients table (?clientId=...)
   const queryClientId = searchParams.get('clientId')
   useEffect(() => {
@@ -557,7 +639,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           data.services.find((s) => s.barberIds.includes(targetBarberId)) ?? data.services[0]
 
         setCreateServiceIds(firstSvc ? [firstSvc.id] : [])
-        setClientQuery('')
+        setActiveClientField(null)
         setClientResults([])
         setSelectedCrmClient(c)
         setCreateName(c.name)
@@ -667,7 +749,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           ? [firstSvc.id]
           : [],
     )
-    setClientQuery('')
+    setActiveClientField(null)
     setClientResults([])
     setSelectedCrmClient(null)
     setCreateName(prefill?.clientName ?? '')
@@ -848,42 +930,58 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
     const cardTitle = `${appt.localStartTime}–${appt.localEndTime} · ${appt.clientName} · ${appt.serviceTitle} · ${STATUS_LABELS[appt.status]}`
     const colorClass = styles[`color_${appt.color ?? 'default'}`]
+    const apptBarber = allBarbers.find((b) => b.id === appt.barberId)
+    const bufferMins =
+      appt.status !== 'cancelled' && appt.status !== 'no_show'
+        ? Math.max(0, apptBarber?.bufferMinutes ?? 0)
+        : 0
+    const bufferHeight = bufferMins > 0 ? Math.max(8, (bufferMins / granularity) * slotHeightPx - 2) : 0
 
     return (
-      <button
-        key={`appt-${appt.id}`}
-        type="button"
-        title={cardTitle}
-        onClick={(e) => {
-          e.stopPropagation()
-          openApptModal(appt)
-        }}
-        className={`${styles.apptCard} ${styles[`status_${appt.status}`]} ${colorClass}`}
-        style={{ top: `${top + 1}px`, height: `${height}px` }}
-      >
-        <div className={styles.apptStrip}>
-          <span>
-            {STATUS_ICONS[appt.status]} {appt.localStartTime}–{appt.localEndTime}
-          </span>
-          {!isCompact && <span>{STATUS_LABELS[appt.status]}</span>}
-        </div>
-        <div className={`${styles.apptBody} ${isCompact ? '' : styles.apptBodyStandard}`}>
-          <div className={styles.apptClient} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{appt.clientName}</span>
-            {appt.isNewClient && <span className={styles.newBadge}>NEW</span>}
+      <div key={`appt-${appt.id}`}>
+        <button
+          type="button"
+          title={cardTitle}
+          onClick={(e) => {
+            e.stopPropagation()
+            openApptModal(appt)
+          }}
+          className={`${styles.apptCard} ${styles[`status_${appt.status}`]} ${colorClass}`}
+          style={{ top: `${top + 1}px`, height: `${height}px` }}
+        >
+          <div className={styles.apptStrip}>
+            <span>
+              {STATUS_ICONS[appt.status]} {appt.localStartTime}–{appt.localEndTime}
+            </span>
+            {!isCompact && <span>{STATUS_LABELS[appt.status]}</span>}
           </div>
-          {!isCompact && appt.canEdit && appt.clientPhone && (
-            <div className={styles.apptService}>{appt.clientPhone}</div>
-          )}
-          <div className={styles.apptService}>
-            {appt.serviceTitle}
-            {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
+          <div className={`${styles.apptBody} ${isCompact ? '' : styles.apptBodyStandard}`}>
+            <div className={styles.apptClient} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{appt.clientName}</span>
+              {appt.isNewClient && <span className={styles.newBadge}>NEW</span>}
+            </div>
+            {!isCompact && appt.canEdit && appt.clientPhone && (
+              <div className={styles.apptService}>{appt.clientPhone}</div>
+            )}
+            <div className={styles.apptService}>
+              {appt.serviceTitle}
+              {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
+            </div>
+            {!isCompact && appt.canEdit && appt.notes && (
+              <div className={styles.apptNotes}>{appt.notes}</div>
+            )}
           </div>
-          {!isCompact && appt.canEdit && appt.notes && (
-            <div className={styles.apptNotes}>{appt.notes}</div>
-          )}
-        </div>
-      </button>
+        </button>
+        {bufferHeight > 0 && (
+          <div
+            className={styles.bufferTail}
+            title={`Перерва після візиту: +${bufferMins} хв`}
+            style={{ top: `${top + height + 2}px`, height: `${bufferHeight}px` }}
+          >
+            +{bufferMins} хв
+          </div>
+        )}
+      </div>
     )
   }
 
@@ -1433,11 +1531,20 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
               const appt = entry.item
               const colorClass = styles[`color_${appt.color ?? 'default'}`]
+              const canQuickComplete =
+                appt.canEdit && (appt.status === 'pending' || appt.status === 'confirmed')
               return (
-                <button
+                <div
                   key={`list-appt-${appt.id}`}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => openApptModal(appt)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      openApptModal(appt)
+                    }
+                  }}
                   className={`${styles.listRow} ${styles[`status_${appt.status}`]} ${colorClass}`}
                 >
                   <div>
@@ -1451,8 +1558,22 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                       {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
                     </div>
                   </div>
-                  <span className={styles.kpiPill}>{STATUS_LABELS[appt.status]}</span>
-                </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {canQuickComplete && (
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnPrimary}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleQuickComplete(appt.id)
+                        }}
+                      >
+                        ✓ Завершити
+                      </button>
+                    )}
+                    <span className={styles.kpiPill}>{STATUS_LABELS[appt.status]}</span>
+                  </div>
+                </div>
               )
             }
 
@@ -1787,59 +1908,6 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               {createModal.tab === 'appointment' ? (
                 <>
                   <div className={styles.field}>
-                    <label className={styles.label}>Пошук клієнта (CRM)</label>
-                    <input
-                      className={styles.input}
-                      value={clientQuery}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setClientQuery(val)
-                        if (val.trim().length < 2) setClientResults([])
-                      }}
-                      placeholder="Імʼя або телефон..."
-                    />
-                    {clientResults.length > 0 && (
-                      <div className={styles.clientDropdown}>
-                        {clientResults.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className={styles.clientOption}
-                            onClick={() => {
-                              setSelectedCrmClient(c)
-                              setCreateName(c.name)
-                              setCreatePhone(c.phone)
-                              setClientQuery('')
-                              setClientResults([])
-                            }}
-                          >
-                            <span>
-                              <strong>{c.name}</strong> · {c.phone}
-                            </span>
-                            <span style={{ opacity: 0.75 }}>
-                              Візитів: {c.visitsCount}
-                              {c.noShowCount > 0 ? ` · ⚠️ ${c.noShowCount}` : ''}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {selectedCrmClient && (
-                      <div style={{ marginTop: '6px', fontSize: '12px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-                        <span className={styles.kpiPill}>Візитів: {selectedCrmClient.visitsCount}</span>
-                        {selectedCrmClient.noShowCount > 0 && (
-                          <span className={styles.warnBadge}>
-                            ⚠️ Неявок: {selectedCrmClient.noShowCount}
-                          </span>
-                        )}
-                        {selectedCrmClient.notes && (
-                          <span style={{ opacity: 0.85 }}>📝 {selectedCrmClient.notes}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className={styles.field}>
                     <label className={styles.label}>Послуги</label>
                     <div className={styles.serviceChips}>
                       {(data?.services ?? [])
@@ -1900,31 +1968,140 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                       )
                     })()}
                   </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Ім&apos;я клієнта *</label>
-                    <input
-                      className={styles.input}
-                      required
-                      value={createName}
-                      onChange={(e) => {
-                        setCreateName(e.target.value)
-                        setSelectedCrmClient(null)
-                      }}
-                      placeholder="Олександр"
-                    />
-                  </div>
-                  <div className={styles.field}>
-                    <label className={styles.label}>Телефон *</label>
-                    <input
-                      className={styles.input}
-                      required
-                      value={createPhone}
-                      onChange={(e) => {
-                        setCreatePhone(e.target.value)
-                        setSelectedCrmClient(null)
-                      }}
-                      placeholder="+380 67 123 45 67"
-                    />
+                  <div ref={clientAutocompleteRef}>
+                    <div className={`${styles.field} ${styles.autocompleteWrap}`}>
+                      <label className={styles.label}>Ім&apos;я клієнта *</label>
+                      <input
+                        className={styles.input}
+                        required
+                        value={createName}
+                        onFocus={() => setActiveClientField('name')}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setCreateName(val)
+                          setSelectedCrmClient(null)
+                          setActiveClientField('name')
+                          if (val.trim().length < 2) setClientResults([])
+                        }}
+                        placeholder="Олександр"
+                      />
+                      {activeClientField === 'name' &&
+                        !selectedCrmClient &&
+                        clientResults.length > 0 && (
+                          <div className={styles.clientDropdown}>
+                            {clientResults.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                className={styles.clientOption}
+                                onClick={() => {
+                                  setSelectedCrmClient(c)
+                                  setCreateName(c.name)
+                                  setCreatePhone(c.phone)
+                                  setActiveClientField(null)
+                                  setClientResults([])
+                                }}
+                              >
+                                <span>
+                                  <strong>{c.name}</strong> · {c.phone}
+                                </span>
+                                <span style={{ opacity: 0.75 }}>
+                                  Візитів: {c.visitsCount}
+                                  {c.noShowCount > 0 ? ` · ⚠️ ${c.noShowCount}` : ''}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                    </div>
+                    <div className={`${styles.field} ${styles.autocompleteWrap}`}>
+                      <label className={styles.label}>Телефон *</label>
+                      <input
+                        className={styles.input}
+                        required
+                        value={createPhone}
+                        onFocus={() => setActiveClientField('phone')}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setCreatePhone(val)
+                          setSelectedCrmClient(null)
+                          setActiveClientField('phone')
+                          if (val.replace(/\D/g, '').length < 3 && val.trim().length < 3) {
+                            setClientResults([])
+                          }
+                        }}
+                        placeholder="+380 67 123 45 67"
+                      />
+                      {activeClientField === 'phone' &&
+                        !selectedCrmClient &&
+                        clientResults.length > 0 && (
+                          <div className={styles.clientDropdown}>
+                            {clientResults.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                className={styles.clientOption}
+                                onClick={() => {
+                                  setSelectedCrmClient(c)
+                                  setCreateName(c.name)
+                                  setCreatePhone(c.phone)
+                                  setActiveClientField(null)
+                                  setClientResults([])
+                                }}
+                              >
+                                <span>
+                                  <strong>{c.name}</strong> · {c.phone}
+                                </span>
+                                <span style={{ opacity: 0.75 }}>
+                                  Візитів: {c.visitsCount}
+                                  {c.noShowCount > 0 ? ` · ⚠️ ${c.noShowCount}` : ''}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      {selectedCrmClient && (
+                        <div
+                          style={{
+                            marginTop: '6px',
+                            fontSize: '12px',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '6px',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <span className={styles.kpiPill}>
+                            Візитів: {selectedCrmClient.visitsCount}
+                          </span>
+                          {selectedCrmClient.noShowCount > 0 && (
+                            <span className={styles.warnBadge}>
+                              ⚠️ Неявок: {selectedCrmClient.noShowCount}
+                            </span>
+                          )}
+                          {selectedCrmClient.notes && (
+                            <span style={{ opacity: 0.85 }}>📝 {selectedCrmClient.notes}</span>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Відвʼязати клієнта"
+                            title="Очистити вибір клієнта"
+                            onClick={() => setSelectedCrmClient(null)}
+                            style={{
+                              border: 'none',
+                              background: 'transparent',
+                              color: 'var(--theme-elevation-500)',
+                              cursor: 'pointer',
+                              fontSize: '14px',
+                              lineHeight: 1,
+                              padding: '2px 4px',
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className={styles.field}>
                     <label className={styles.label}>Нотатка до візиту</label>
@@ -2010,29 +2187,43 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             </div>
 
             {selectedAppt.canEdit && (
-              <div className={styles.segmented} style={{ width: '100%', marginBottom: '14px' }}>
-                {(
-                  [
-                    { key: 'pending', label: 'Очікує' },
-                    { key: 'confirmed', label: 'Підтверджено' },
-                    { key: 'no_show', label: "Не з'явився" },
-                    { key: 'cancelled', label: 'Скасовано' },
-                  ] as const
-                ).map((st) => (
+              <>
+                {(selectedAppt.status === 'pending' || selectedAppt.status === 'confirmed') && (
                   <button
-                    key={st.key}
                     type="button"
                     disabled={saving}
-                    style={{ flex: 1 }}
-                    className={`${styles.segBtn} ${
-                      selectedAppt.status === st.key ? styles.segBtnActive : ''
-                    }`}
-                    onClick={() => void handlePatchAppointment({ status: st.key })}
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    style={{ width: '100%', marginBottom: '10px', padding: '9px 14px' }}
+                    onClick={() => void handlePatchAppointment({ status: 'completed' })}
                   >
-                    {st.label}
+                    ✓ Завершити візит
                   </button>
-                ))}
-              </div>
+                )}
+                <div className={styles.segmented} style={{ width: '100%', marginBottom: '14px' }}>
+                  {(
+                    [
+                      { key: 'pending', label: 'Очікує' },
+                      { key: 'confirmed', label: 'Підтверджено' },
+                      { key: 'completed', label: 'Завершено' },
+                      { key: 'no_show', label: "Не з'явився" },
+                      { key: 'cancelled', label: 'Скасовано' },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.key}
+                      type="button"
+                      disabled={saving}
+                      style={{ flex: 1 }}
+                      className={`${styles.segBtn} ${
+                        selectedAppt.status === st.key ? styles.segBtnActive : ''
+                      }`}
+                      onClick={() => void handlePatchAppointment({ status: st.key })}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>

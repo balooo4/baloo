@@ -159,6 +159,27 @@ describe('calculateAvailableSlots', () => {
 
     expect(slots[0]?.localStartTime).toBe('15:00')
   })
+
+  it('extends active appointment busy window by bufferMinutes without affecting blocked slots', () => {
+    const slots = calculateAvailableSlots({
+      date: WINTER_DATE,
+      durationMinutes: 30,
+      workingHours: [{ dayOfWeek: 2, isWorking: true, startTime: '10:00', endTime: '12:00' }],
+      bufferMinutes: 15,
+      busyIntervals: [
+        {
+          kind: 'appointment',
+          status: 'confirmed',
+          startTime: kyivDateTimeToUtc(WINTER_DATE, '10:00'),
+          endTime: kyivDateTimeToUtc(WINTER_DATE, '10:30'),
+        },
+      ],
+      now: new Date('2026-11-30T10:00:00.000Z'),
+    })
+
+    // 10:00-10:30 + 15m buffer = 10:45 -> 10:30 is blocked, 11:00 is available
+    expect(slots.map((s) => s.localStartTime)).toEqual(['11:00', '11:30'])
+  })
 })
 
 describe('mergeBarberSlots ("any" barber)', () => {

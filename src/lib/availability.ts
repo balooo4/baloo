@@ -134,6 +134,7 @@ export type CalculateAvailableSlotsInput = {
   durationMinutes: number
   workingHours: WorkingHoursEntry[] | null | undefined
   busyIntervals: BusyInterval[]
+  bufferMinutes?: number
   now?: Date
   stepMinutes?: number
   minLeadTimeMinutes?: number
@@ -148,6 +149,7 @@ export function calculateAvailableSlots(input: CalculateAvailableSlotsInput): Ti
     durationMinutes,
     workingHours,
     busyIntervals,
+    bufferMinutes = 0,
     now = new Date(),
     stepMinutes = SLOT_STEP_MINUTES,
     minLeadTimeMinutes = MIN_LEAD_TIME_MINUTES,
@@ -173,11 +175,13 @@ export function calculateAvailableSlots(input: CalculateAvailableSlotsInput): Ti
   const stepMs = stepMinutes * 60_000
   const earliestAllowedMs = now.getTime() + minLeadTimeMinutes * 60_000
 
+  const bufferMs = bufferMinutes > 0 ? bufferMinutes * 60_000 : 0
   const activeBusy = busyIntervals
     .filter(isActiveBusyInterval)
     .map((item) => ({
       startMs: new Date(item.startTime).getTime(),
-      endMs: new Date(item.endTime).getTime(),
+      endMs:
+        new Date(item.endTime).getTime() + (item.kind === 'appointment' ? bufferMs : 0),
     }))
     .filter((item) => Number.isFinite(item.startMs) && Number.isFinite(item.endMs))
 

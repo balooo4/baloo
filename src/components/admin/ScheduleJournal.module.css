@@ -2,6 +2,17 @@
   padding: 18px 22px 40px;
   color: var(--theme-text);
   font-family: var(--font-body, system-ui, -apple-system, sans-serif);
+  --baloo-ring-green: #22c55e;
+  --baloo-ring-yellow: #eab308;
+  --baloo-ring-orange: #f97316;
+  --baloo-ring-red: #ef4444;
+}
+
+:global([data-theme='light']) .wrapper {
+  --baloo-ring-green: #16a34a;
+  --baloo-ring-yellow: #ca8a04;
+  --baloo-ring-orange: #ea580c;
+  --baloo-ring-red: #dc2626;
 }
 
 .topBar {
@@ -102,7 +113,7 @@ select.dateInput {
   appearance: none;
   -webkit-appearance: none;
   padding: 5px 32px 5px 10px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
   background-size: 13px 13px;
@@ -276,16 +287,32 @@ select.dateInput {
 .serviceChipActive {
   border-color: #c8a26a;
   background: rgba(200, 162, 106, 0.22);
-  color: #c8a26a;
+  color: #e6c994;
+}
+
+:global([data-theme='light']) .serviceChipActive {
+  background: #f3e8d2;
+  border-color: #c8a26a;
+  color: #1e1d1a;
+}
+
+.autocompleteWrap {
+  position: relative;
 }
 
 .clientDropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
   margin-top: 4px;
   border: 1px solid var(--theme-elevation-200);
-  border-radius: 4px;
-  background: var(--theme-elevation-0);
-  max-height: 150px;
+  border-radius: 6px;
+  background: var(--theme-elevation-50);
+  max-height: 160px;
   overflow-y: auto;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
 }
 
 .clientOption {
@@ -613,6 +640,24 @@ select.dateInput {
   flex-shrink: 0;
 }
 
+.bufferTail {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  z-index: 2;
+  border-radius: 4px;
+  border: 1px dashed var(--theme-elevation-250);
+  background: var(--theme-elevation-100);
+  opacity: 0.72;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--theme-elevation-500);
+}
+
 /* Two-Tone Appointment Cards (CSS-Variable Driven) */
 .apptCard {
   --status-accent: #c8a26a;
@@ -913,7 +958,7 @@ select.dateInput {
   appearance: none;
   -webkit-appearance: none;
   padding: 0 36px 0 12px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 14px 14px;

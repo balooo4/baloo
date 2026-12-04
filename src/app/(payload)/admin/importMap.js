@@ -31,6 +31,7 @@ import { ScheduleNavLink as ScheduleNavLink_e27b502d680d458df1756a4fc0076e97 } f
 import { BarberDashboardRedirect as BarberDashboardRedirect_2592bc3f2a09e144c5d92de9fa1ffa1b } from '../../../components/admin/BarberDashboardRedirect'
 import { ScheduleView as ScheduleView_4dc43c9783debcdd02314eeed47829d0 } from '../../../components/admin/ScheduleView'
 import { WorkScheduleView as WorkScheduleView_f72190926999319ba484fbc2c1ec4a8c } from '../../../components/admin/WorkScheduleView'
+import { AnalyticsView as AnalyticsView_e3b35b44f6b14d102431def2313ebb66 } from '../../../components/admin/AnalyticsView'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
 
 /** @type import('payload').ImportMap */
@@ -68,5 +69,6 @@ export const importMap = {
   "/components/admin/BarberDashboardRedirect#BarberDashboardRedirect": BarberDashboardRedirect_2592bc3f2a09e144c5d92de9fa1ffa1b,
   "/components/admin/ScheduleView#ScheduleView": ScheduleView_4dc43c9783debcdd02314eeed47829d0,
   "/components/admin/WorkScheduleView#WorkScheduleView": WorkScheduleView_f72190926999319ba484fbc2c1ec4a8c,
+  "/components/admin/AnalyticsView#AnalyticsView": AnalyticsView_e3b35b44f6b14d102431def2313ebb66,
   "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
 }

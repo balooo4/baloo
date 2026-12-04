@@ -54,6 +54,29 @@ export const SiteSettings: GlobalConfig = {
     },
     {
       type: 'collapsible',
+      label: { uk: 'Фінанси та зарплата', en: 'Finance & Payroll' },
+      fields: [
+        {
+          name: 'defaultBarberCommissionPercent',
+          type: 'number',
+          label: {
+            uk: 'Стандартний % барбера від послуг',
+            en: 'Default barber commission %',
+          },
+          defaultValue: 45,
+          min: 0,
+          max: 100,
+          admin: {
+            description: {
+              uk: 'Використовується для всіх барберів, якщо в картці майстра не вказано індивідуальний відсоток.',
+              en: 'Used for all barbers unless an individual percentage is set on the barber profile.',
+            },
+          },
+        },
+      ],
+    },
+    {
+      type: 'collapsible',
       label: { uk: 'Контакти', en: 'Contacts' },
       fields: [
         {

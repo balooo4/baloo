@@ -59,6 +59,13 @@ export default buildConfig({
             title: 'Графік роботи',
           },
         },
+        analytics: {
+          Component: '/components/admin/AnalyticsView#AnalyticsView',
+          path: '/analytics',
+          meta: {
+            title: 'Аналітика',
+          },
+        },
       },
     },
   },

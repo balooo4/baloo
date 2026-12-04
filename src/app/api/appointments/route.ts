@@ -285,6 +285,9 @@ export async function POST(request: Request) {
     ])
 
     const startMs = startDate.getTime()
+    const bufferMsByBarber = new Map<number, number>(
+      workingCandidates.map((b) => [b.id, Math.max(0, b.bufferMinutes ?? 0) * 60_000]),
+    )
     const endMsByBarber = new Map<number, number>(
       workingCandidates.map((b) => [
         b.id,
@@ -299,12 +302,13 @@ export async function POST(request: Request) {
       if (bId === null) continue
       dayCountByBarber.set(bId, (dayCountByBarber.get(bId) ?? 0) + 1)
       const candidateEndMs = endMsByBarber.get(bId) ?? endDate.getTime()
+      const bufferMs = bufferMsByBarber.get(bId) ?? 0
       if (
         intervalsOverlap(
           startMs,
           candidateEndMs,
           new Date(appt.startTime).getTime(),
-          new Date(appt.endTime).getTime(),
+          new Date(appt.endTime).getTime() + bufferMs,
         )
       ) {
         busyBarberIds.add(bId)

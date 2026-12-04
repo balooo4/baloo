@@ -152,6 +152,7 @@ export async function notifyBarberNewAppointment(
         { text: '✅ Підтвердити', callback_data: `appt:confirm:${input.appointmentId}` },
         { text: '❌ Скасувати', callback_data: `appt:cancel:${input.appointmentId}` },
       ],
+      [{ text: '✅ Завершено', callback_data: `appt:complete:${input.appointmentId}` }],
     ],
   })
 }

@@ -7,10 +7,11 @@ export function ScheduleNavLink() {
   const pathname = usePathname()
   const isSchedule = pathname === '/admin/schedule'
   const isWorkSchedule = pathname === '/admin/work-schedule'
+  const isAnalytics = pathname === '/admin/analytics'
 
   return (
     <div className="baloo-nav-group">
-      <div className="baloo-nav-group__label">Щоденна робота</div>
+      <div className="baloo-nav-group__label">Робочий стіл</div>
       <Link
         href="/admin/schedule"
         className={`nav__link${isSchedule ? ' active' : ''}`}
@@ -54,6 +55,28 @@ export function ScheduleNavLink() {
           <polyline points="12 6 12 12 16 14" />
         </svg>
         <span>Графік роботи</span>
+      </Link>
+      <Link
+        href="/admin/analytics"
+        className={`nav__link${isAnalytics ? ' active' : ''}`}
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          style={{ flexShrink: 0 }}
+        >
+          <line x1="18" y1="20" x2="18" y2="10" />
+          <line x1="12" y1="20" x2="12" y2="4" />
+          <line x1="6" y1="20" x2="6" y2="14" />
+        </svg>
+        <span>Аналітика</span>
       </Link>
     </div>
   )

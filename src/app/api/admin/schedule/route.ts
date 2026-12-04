@@ -101,6 +101,23 @@ export async function GET(request: Request) {
     barberIdParam && /^\d+$/.test(barberIdParam) ? Number(barberIdParam) : null
 
   if (mode === 'month') {
+    const barberIdsParam = searchParams.get('barberIds')
+    const parsedBarberIds = barberIdsParam
+      ? barberIdsParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => /^\d+$/.test(s))
+          .map(Number)
+      : []
+
+    const scopedBarberIds = !isAdmin
+      ? barberProfileId
+        ? [barberProfileId]
+        : []
+      : requestedBarberId
+        ? [requestedBarberId]
+        : parsedBarberIds
+
     const [yearNum, monthNum] = date.split('-').map(Number)
     const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate()
     const monthPrefix = `${yearNum}-${String(monthNum).padStart(2, '0')}`
@@ -119,7 +136,7 @@ export async function GET(request: Request) {
       where: {
         and: [
           { isActive: { equals: true } },
-          ...(requestedBarberId ? [{ id: { equals: requestedBarberId } }] : []),
+          ...(scopedBarberIds.length > 0 ? [{ id: { in: scopedBarberIds } }] : []),
         ],
       },
       limit: 50,
@@ -163,15 +180,15 @@ export async function GET(request: Request) {
           ])
 
     const effectiveMap = await getEffectiveWorkHoursMap(payload, barbersRes.docs, monthDates)
+    const bufferMsByBarber = new Map(
+      barbersRes.docs.map((b) => [b.id, Math.max(0, b.bufferMinutes ?? 0) * 60_000]),
+    )
 
     const days: Record<string, { occupancyPercent: number; isWorkingDay: boolean }> = {}
 
     for (const dayStr of monthDates) {
-      const { dayStartUtc, dayEndUtc } = getKyivDayRangeUtc(dayStr)
-      const dayStartMs = dayStartUtc.getTime()
-      const dayEndMs = dayEndUtc.getTime()
-
       let capacityMinutes = 0
+      let bookedMinutes = 0
 
       for (const barber of barbersRes.docs) {
         const wh = effectiveMap.get(scheduleKey(barber.id, dayStr))
@@ -192,16 +209,20 @@ export async function GET(request: Request) {
           }
         }
 
-        capacityMinutes += Math.max(0, barberCap)
-      }
+        const effectiveCap = Math.max(0, barberCap)
+        capacityMinutes += effectiveCap
 
-      let bookedMinutes = 0
-      for (const appt of appointmentsRes.docs) {
-        const aStart = Math.max(new Date(appt.startTime).getTime(), dayStartMs)
-        const aEnd = Math.min(new Date(appt.endTime).getTime(), dayEndMs)
-        if (aEnd > aStart) {
-          bookedMinutes += (aEnd - aStart) / 60_000
+        const bufferMs = bufferMsByBarber.get(barber.id) ?? 0
+        let barberBooked = 0
+        for (const appt of appointmentsRes.docs) {
+          if (extractRelationshipId(appt.barber) !== barber.id) continue
+          const aStart = Math.max(new Date(appt.startTime).getTime(), workStartMs)
+          const aEnd = Math.min(new Date(appt.endTime).getTime() + bufferMs, workEndMs)
+          if (aEnd > aStart) {
+            barberBooked += (aEnd - aStart) / 60_000
+          }
         }
+        bookedMinutes += Math.min(effectiveCap, barberBooked)
       }
 
       const isWorkingDay = capacityMinutes > 0
@@ -484,6 +505,7 @@ export async function GET(request: Request) {
       grade: gradeInfo,
       gradeId: gradeInfo?.id ?? extractRelationshipId(b.grade),
       gradeName: gradeInfo?.name ?? 'Барбер',
+      bufferMinutes: b.bufferMinutes ?? 0,
       photoUrl: getMediaUrl(b.photo),
       workingHours: b.workingHours ?? [],
       schedulesByDate,

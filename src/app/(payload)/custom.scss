@@ -1,3 +1,24 @@
+/* Soft warm cream/stone Light Theme */
+html[data-theme='light'] {
+  --theme-bg: #f4f1ea;
+  --theme-elevation-0: #f4f1ea;
+  --theme-elevation-50: #faf8f4;
+  --theme-elevation-100: #ece7dd;
+  --theme-elevation-150: #e2ddd3;
+  --theme-elevation-200: #d6cfc2;
+  --theme-elevation-250: #cac2b3;
+  --theme-elevation-450: #6b655b;
+  --theme-elevation-500: #6b655b;
+  --theme-elevation-600: #575249;
+  --theme-elevation-700: #423e37;
+  --theme-elevation-750: #35322c;
+  --theme-elevation-800: #292722;
+  --theme-elevation-900: #1e1d1a;
+  --theme-elevation-1000: #141311;
+  --theme-text: #1e1d1a;
+  --theme-input-bg: #faf8f4;
+}
+
 /* Hide Payload's dashboard layout actions dropdown on the custom schedule view */
 .baloo-schedule-view .app-header__actions-wrapper {
   display: none;
@@ -66,6 +87,12 @@
   color: #e6c994;
   font-weight: 600;
   padding-inline-start: 10px;
+}
+
+html[data-theme='light'] .nav .nav__link.active,
+html[data-theme='light'] .nav .nav__link:has(.nav__link-indicator) {
+  background-color: rgba(200, 162, 106, 0.16);
+  color: #8a662e;
 }
 
 .nav .nav__link-indicator {

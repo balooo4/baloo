@@ -234,6 +234,7 @@ export async function GET(request: Request) {
         durationMinutes: barberDuration,
         workingHours: effective ? toWorkingHoursForDate(date, effective) : barber.workingHours,
         busyIntervals: busyByBarber.get(barber.id) ?? [],
+        bufferMinutes: barber.bufferMinutes ?? 0,
         now,
       }),
     }
