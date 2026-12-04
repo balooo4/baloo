@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { anyone, authenticated } from '../access'
+import { adminOnly, anyone, hideFromBarber } from '../access'
 import { seoGroup } from '../fields/seo'
 import { slugField } from '../fields/slug'
 
@@ -14,12 +14,13 @@ export const Products: CollectionConfig = {
     useAsTitle: 'title',
     defaultColumns: ['title', 'category', 'price', 'inStock'],
     group: { uk: 'Магазин', en: 'Shop' },
+    hidden: hideFromBarber,
   },
   access: {
     read: anyone,
-    create: authenticated,
-    update: authenticated,
-    delete: authenticated,
+    create: adminOnly,
+    update: adminOnly,
+    delete: adminOnly,
   },
   fields: [
     {

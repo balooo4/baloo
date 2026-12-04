@@ -17,6 +17,7 @@ export function ScheduleView({
 
   return (
     <DefaultTemplate
+      className="baloo-schedule-view"
       i18n={initPageResult.req.i18n}
       locale={initPageResult.locale}
       params={params}
@@ -27,6 +28,7 @@ export function ScheduleView({
       user={initPageResult.req.user}
       visibleEntities={initPageResult.visibleEntities}
     >
+      <title>Журнал записів — Baloo Barbers</title>
       <ScheduleJournal initialDate={getKyivDateString(new Date())} />
     </DefaultTemplate>
   )

@@ -1,0 +1,4 @@
+/* Hide Payload's dashboard layout actions dropdown on the custom schedule view */
+.baloo-schedule-view .app-header__actions-wrapper {
+  display: none;
+}

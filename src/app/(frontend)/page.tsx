@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 
+import { BARBER_GRADE_LABELS, formatServicePriceRange, type BarberGrade } from '@/lib/pricing'
 import {
-  formatPriceUah,
   getActiveBarbers,
   getActiveServices,
   getInitials,
@@ -148,7 +148,7 @@ export default async function HomePage() {
                   </div>
                   <div className="shrink-0 text-right">
                     <span className="text-lg font-bold text-[#C8A26A]">
-                      {formatPriceUah(service.price)}
+                      {formatServicePriceRange(service, barbers)}
                     </span>
                   </div>
                 </div>
@@ -203,7 +203,12 @@ export default async function HomePage() {
                             {getInitials(barber.name)}
                           </div>
                         )}
-                        <h3 className="text-lg font-bold text-[#F5F5F7]">{barber.name}</h3>
+                        <div>
+                          <h3 className="text-lg font-bold text-[#F5F5F7]">{barber.name}</h3>
+                          <span className="mt-1 inline-block rounded-sm border border-[#C8A26A]/40 bg-[#0B0B0D] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[#C8A26A]">
+                            {BARBER_GRADE_LABELS[(barber.grade as BarberGrade) ?? 'barber']}
+                          </span>
+                        </div>
                       </div>
 
                       {barber.bio && (

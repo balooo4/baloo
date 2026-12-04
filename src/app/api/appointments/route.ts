@@ -17,6 +17,7 @@ import {
   MIN_LEAD_TIME_MINUTES,
 } from '@/lib/availability'
 import { extractRelationshipId, isWithinBarberWorkingHours } from '@/lib/booking'
+import { resolveServicePrice } from '@/lib/pricing'
 import type { Barber } from '@/payload-types'
 
 const APPOINTMENTS_PARAMS = {
@@ -302,18 +303,24 @@ export async function POST(request: Request) {
         },
       })
 
+      const resolvedPrice =
+        typeof created.price === 'number'
+          ? created.price
+          : resolveServicePrice(service, candidate)
+
       return NextResponse.json(
         {
           appointment: {
             id: created.id,
             status: created.status,
+            price: resolvedPrice,
             startTime: created.startTime,
             endTime: created.endTime,
             service: {
               id: service.id,
               title: service.title,
               durationMinutes: service.durationMinutes,
-              price: service.price,
+              price: resolvedPrice,
             },
             barber: {
               id: candidate.id,

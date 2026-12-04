@@ -1,7 +1,7 @@
 import { revalidatePath } from 'next/cache'
 import type { GlobalConfig } from 'payload'
 
-import { anyone, authenticated } from '../access'
+import { adminOnly, anyone, hideFromBarber } from '../access'
 import { seoGroup } from '../fields/seo'
 
 export const SiteSettings: GlobalConfig = {
@@ -9,10 +9,11 @@ export const SiteSettings: GlobalConfig = {
   label: { uk: 'Налаштування сайту', en: 'Site settings' },
   admin: {
     group: { uk: 'Система', en: 'System' },
+    hidden: hideFromBarber,
   },
   access: {
     read: anyone,
-    update: authenticated,
+    update: adminOnly,
   },
   hooks: {
     afterChange: [

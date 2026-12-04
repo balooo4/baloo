@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { anyone, authenticated } from '../access'
+import { adminOnly, anyone, hideFromBarber } from '../access'
 import { slugField } from '../fields/slug'
 
 export const ALLOWED_DURATIONS = [30, 45, 60] as const
@@ -13,14 +13,15 @@ export const Services: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'title',
-    defaultColumns: ['title', 'durationMinutes', 'price', 'isActive'],
+    defaultColumns: ['title', 'durationMinutes', 'price', 'seniorPrice', 'topPrice', 'isActive'],
     group: { uk: 'Барбершоп', en: 'Barbershop' },
+    hidden: hideFromBarber,
   },
   access: {
     read: anyone,
-    create: authenticated,
-    update: authenticated,
-    delete: authenticated,
+    create: adminOnly,
+    update: adminOnly,
+    delete: adminOnly,
   },
   fields: [
     {
@@ -53,10 +54,73 @@ export const Services: CollectionConfig = {
         {
           name: 'price',
           type: 'number',
-          label: { uk: 'Ціна (₴)', en: 'Price (UAH)' },
+          label: { uk: 'Базова ціна (Барбер), ₴', en: 'Base price (Barber), UAH' },
           required: true,
           min: 0,
           admin: { width: '50%' },
+        },
+      ],
+    },
+    {
+      type: 'row',
+      fields: [
+        {
+          name: 'seniorPrice',
+          type: 'number',
+          label: { uk: 'Ціна: Старший барбер, ₴', en: 'Senior barber price, UAH' },
+          min: 0,
+          admin: {
+            width: '50%',
+            description: {
+              uk: 'Необовʼязково — якщо порожньо, використовується базова ціна.',
+              en: 'Optional — falls back to base price when empty.',
+            },
+          },
+        },
+        {
+          name: 'topPrice',
+          type: 'number',
+          label: { uk: 'Ціна: Топ-барбер, ₴', en: 'Top barber price, UAH' },
+          min: 0,
+          admin: {
+            width: '50%',
+            description: {
+              uk: 'Необовʼязково — якщо порожньо, використовується базова ціна.',
+              en: 'Optional — falls back to base price when empty.',
+            },
+          },
+        },
+      ],
+    },
+    {
+      name: 'barberOverrides',
+      type: 'array',
+      label: { uk: 'Індивідуальні ціни для барберів', en: 'Individual barber price overrides' },
+      labels: {
+        singular: { uk: 'Виняток', en: 'Override' },
+        plural: { uk: 'Винятки', en: 'Overrides' },
+      },
+      fields: [
+        {
+          type: 'row',
+          fields: [
+            {
+              name: 'barber',
+              type: 'relationship',
+              relationTo: 'barbers',
+              label: { uk: 'Барбер', en: 'Barber' },
+              required: true,
+              admin: { width: '50%' },
+            },
+            {
+              name: 'price',
+              type: 'number',
+              label: { uk: 'Ціна (₴)', en: 'Price (UAH)' },
+              required: true,
+              min: 0,
+              admin: { width: '50%' },
+            },
+          ],
         },
       ],
     },

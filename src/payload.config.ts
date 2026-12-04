@@ -26,9 +26,16 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
     meta: {
+      title: 'Baloo Barbers',
       titleSuffix: ' — Baloo Barbers',
+      icons: [{ rel: 'icon', type: 'image/svg+xml', url: '/icon.svg' }],
     },
     components: {
+      graphics: {
+        Logo: '/components/admin/AdminLogo#AdminLogo',
+        Icon: '/components/admin/AdminIcon#AdminIcon',
+      },
+      beforeDashboard: ['/components/admin/BarberDashboardRedirect#BarberDashboardRedirect'],
       afterNavLinks: ['/components/admin/ScheduleNavLink#ScheduleNavLink'],
       views: {
         schedule: {

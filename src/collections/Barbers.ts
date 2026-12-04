@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { anyone, authenticated } from '../access'
+import { adminOnly, anyone, hideFromBarber } from '../access'
 import { slugField } from '../fields/slug'
 import { DAYS_OF_WEEK_UK, timeToMinutes, validateTime } from '../utilities/time'
 
@@ -50,14 +50,15 @@ export const Barbers: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'name',
-    defaultColumns: ['name', 'isActive', 'telegramChatId', 'updatedAt'],
+    defaultColumns: ['name', 'grade', 'isActive', 'telegramChatId', 'updatedAt'],
     group: { uk: 'Барбершоп', en: 'Barbershop' },
+    hidden: hideFromBarber,
   },
   access: {
     read: anyone,
-    create: authenticated,
-    update: authenticated,
-    delete: authenticated,
+    create: adminOnly,
+    update: adminOnly,
+    delete: adminOnly,
   },
   fields: [
     {
@@ -91,6 +92,19 @@ export const Barbers: CollectionConfig = {
           en: 'Used by the Telegram bot to notify about new bookings.',
         },
       },
+    },
+    {
+      name: 'grade',
+      type: 'select',
+      label: { uk: 'Грейд майстра', en: 'Grade' },
+      required: true,
+      defaultValue: 'barber',
+      options: [
+        { value: 'barber', label: { uk: 'Барбер', en: 'Barber' } },
+        { value: 'senior', label: { uk: 'Старший барбер', en: 'Senior barber' } },
+        { value: 'top', label: { uk: 'Топ-барбер', en: 'Top barber' } },
+      ],
+      admin: { position: 'sidebar' },
     },
     {
       name: 'isActive',

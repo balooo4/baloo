@@ -148,6 +148,7 @@ export interface Barber {
    * Used by the Telegram bot to notify about new bookings.
    */
   telegramChatId?: string | null;
+  grade: 'barber' | 'senior' | 'top';
   isActive?: boolean | null;
   /**
    * Day of week: 0 = Sunday, 1 = Monday … 6 = Saturday.
@@ -199,6 +200,21 @@ export interface Service {
    */
   durationMinutes: number;
   price: number;
+  /**
+   * Optional — falls back to base price when empty.
+   */
+  seniorPrice?: number | null;
+  /**
+   * Optional — falls back to base price when empty.
+   */
+  topPrice?: number | null;
+  barberOverrides?:
+    | {
+        barber: number | Barber;
+        price: number;
+        id?: string | null;
+      }[]
+    | null;
   barbers?: (number | Barber)[] | null;
   isActive?: boolean | null;
   updatedAt: string;
@@ -224,6 +240,10 @@ export interface Appointment {
    * Internal comment for admin or barber.
    */
   notes?: string | null;
+  /**
+   * Snapshotted automatically from barber grade at booking time.
+   */
+  price?: number | null;
   status: 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled';
   updatedAt: string;
   createdAt: string;
@@ -293,6 +313,8 @@ export interface Product {
 export interface User {
   id: number;
   name?: string | null;
+  role: 'admin' | 'barber';
+  barberProfile?: (number | null) | Barber;
   updatedAt: string;
   createdAt: string;
   email: string;
@@ -417,6 +439,7 @@ export interface BarbersSelect<T extends boolean = true> {
   photo?: T;
   bio?: T;
   telegramChatId?: T;
+  grade?: T;
   isActive?: T;
   workingHours?:
     | T
@@ -439,6 +462,15 @@ export interface ServicesSelect<T extends boolean = true> {
   slug?: T;
   durationMinutes?: T;
   price?: T;
+  seniorPrice?: T;
+  topPrice?: T;
+  barberOverrides?:
+    | T
+    | {
+        barber?: T;
+        price?: T;
+        id?: T;
+      };
   barbers?: T;
   isActive?: T;
   updatedAt?: T;
@@ -457,6 +489,7 @@ export interface AppointmentsSelect<T extends boolean = true> {
   clientPhone?: T;
   clientTelegram?: T;
   notes?: T;
+  price?: T;
   status?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -524,6 +557,8 @@ export interface MediaSelect<T extends boolean = true> {
  */
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
+  role?: T;
+  barberProfile?: T;
   updatedAt?: T;
   createdAt?: T;
   email?: T;

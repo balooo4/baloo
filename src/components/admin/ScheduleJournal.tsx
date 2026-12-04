@@ -33,6 +33,7 @@ type WorkingHour = {
 type ScheduleBarber = {
   id: number
   name: string
+  grade?: string
   photoUrl: string | null
   workingHours: WorkingHour[]
 }
@@ -52,7 +53,7 @@ type ScheduleAppointment = {
   barberId: number
   serviceId: number
   serviceTitle: string
-  servicePrice: number
+  servicePrice: number | null
   serviceDuration: number
   startTime: string
   endTime: string
@@ -63,6 +64,7 @@ type ScheduleAppointment = {
   clientTelegram: string | null
   notes: string | null
   status: AppointmentStatus
+  canEdit: boolean
 }
 
 type ScheduleBlockedSlot = {
@@ -73,11 +75,16 @@ type ScheduleBlockedSlot = {
   localStartTime: string
   localEndTime: string
   reason: string | null
+  canEdit: boolean
 }
 
 type ScheduleData = {
   date: string
   dayOfWeek: number
+  actor?: {
+    role: 'admin' | 'barber'
+    barberProfileId: number | null
+  }
   barbers: ScheduleBarber[]
   services: ScheduleService[]
   appointments: ScheduleAppointment[]
@@ -139,6 +146,7 @@ const TIME_SLOTS = Array.from({ length: TOTAL_SLOTS }, (_, i) => {
 export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [date, setDate] = useState(initialDate)
   const [showCancelled, setShowCancelled] = useState(false)
+  const [onlyMySchedule, setOnlyMySchedule] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
   const [scheduleState, setScheduleState] = useState<{
     key: string | null
@@ -325,7 +333,13 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     }
   }
 
-  const barbers = data?.barbers ?? []
+  const isBarberRole = data?.actor?.role === 'barber'
+  const myBarberId = data?.actor?.barberProfileId ?? null
+  const allBarbers = data?.barbers ?? []
+  const barbers =
+    isBarberRole && onlyMySchedule && myBarberId
+      ? allBarbers.filter((b) => b.id === myBarberId)
+      : allBarbers
   const gridColumnsStyle = {
     gridTemplateColumns: `68px repeat(${Math.max(barbers.length, 1)}, minmax(180px, 1fr))`,
   }
@@ -368,6 +382,25 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
 
         <div className={styles.controlsRight}>
+          {isBarberRole && (
+            <div style={{ display: 'inline-flex', gap: '4px' }}>
+              <button
+                type="button"
+                className={`${styles.btn} ${!onlyMySchedule ? styles.btnPrimary : ''}`}
+                onClick={() => setOnlyMySchedule(false)}
+              >
+                Весь зал
+              </button>
+              <button
+                type="button"
+                className={`${styles.btn} ${onlyMySchedule ? styles.btnPrimary : ''}`}
+                onClick={() => setOnlyMySchedule(true)}
+              >
+                Мій графік
+              </button>
+            </div>
+          )}
+
           <label className={styles.toggleLabel}>
             <input
               type="checkbox"
@@ -450,6 +483,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               </div>
 
               {barbers.map((barber) => {
+                const canEditColumn = !isBarberRole || barber.id === myBarberId
                 const wh = barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
                 const workStart =
                   wh?.isWorking && wh.startTime ? timeToMinutes(wh.startTime) : null
@@ -475,16 +509,23 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                       return (
                         <div
                           key={slot.label}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${barber.name}, ${slot.label}`}
-                          onClick={() => openCreateModal(barber.id, slot.label)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault()
-                              openCreateModal(barber.id, slot.label)
-                            }
-                          }}
+                          role={canEditColumn ? 'button' : undefined}
+                          tabIndex={canEditColumn ? 0 : undefined}
+                          aria-label={canEditColumn ? `${barber.name}, ${slot.label}` : undefined}
+                          onClick={
+                            canEditColumn ? () => openCreateModal(barber.id, slot.label) : undefined
+                          }
+                          onKeyDown={
+                            canEditColumn
+                              ? (e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    openCreateModal(barber.id, slot.label)
+                                  }
+                                }
+                              : undefined
+                          }
+                          style={canEditColumn ? undefined : { cursor: 'default' }}
                           className={`${styles.slotCell} ${
                             slot.isHalfHour ? styles.slotCellHalf : ''
                           } ${isOff ? styles.slotCellOff : ''}`}
@@ -518,17 +559,19 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                             🚫 {blk.localStartTime}–{blk.localEndTime}
                             {blk.reason ? ` · ${blk.reason}` : ''}
                           </span>
-                          <button
-                            type="button"
-                            className={styles.blockedDeleteBtn}
-                            title="Видалити блокування"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleDeleteBlocked(blk.id)
-                            }}
-                          >
-                            ×
-                          </button>
+                          {blk.canEdit && (
+                            <button
+                              type="button"
+                              className={styles.blockedDeleteBtn}
+                              title="Видалити блокування"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void handleDeleteBlocked(blk.id)
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
                       )
                     })}
@@ -543,7 +586,24 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                         ((Math.max(eMins, sMins + 30) - sMins) / SLOT_MINUTES) * SLOT_HEIGHT_PX - 2,
                         48,
                       )
-                      const cardTitle = `${appt.localStartTime}–${appt.localEndTime} · ${appt.clientName} · ${appt.serviceTitle} · ${STATUS_LABELS[appt.status]}`
+                      const cardTitle = appt.canEdit
+                        ? `${appt.localStartTime}–${appt.localEndTime} · ${appt.clientName} · ${appt.serviceTitle} · ${STATUS_LABELS[appt.status]}`
+                        : `${appt.localStartTime}–${appt.localEndTime} · Зайнято`
+
+                      if (!appt.canEdit) {
+                        return (
+                          <div
+                            key={`appt-${appt.id}`}
+                            title={cardTitle}
+                            className={`${styles.apptCard} ${styles.status_cancelled}`}
+                            style={{ top: `${top + 1}px`, height: `${height}px`, cursor: 'default' }}
+                          >
+                            <div className={styles.apptCompactLine1}>
+                              {appt.localStartTime}–{appt.localEndTime} · <strong>Зайнято</strong>
+                            </div>
+                          </div>
+                        )
+                      }
 
                       return (
                         <button
@@ -566,7 +626,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                                 <strong>{appt.clientName}</strong>
                               </div>
                               <div className={styles.apptService}>
-                                {appt.serviceTitle} · {appt.servicePrice} ₴
+                                {appt.serviceTitle}
+                                {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
                               </div>
                             </>
                           ) : (
@@ -579,7 +640,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                               </div>
                               <div className={styles.apptClient}>{appt.clientName}</div>
                               <div className={styles.apptService}>
-                                {appt.serviceTitle} · {appt.servicePrice} ₴
+                                {appt.serviceTitle}
+                                {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
                               </div>
                               {appt.notes && <div className={styles.apptNotes}>{appt.notes}</div>}
                             </>
@@ -764,38 +826,59 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             {modalError && <div className={styles.errorBox}>{modalError}</div>}
 
             <div className={styles.statusActions}>
-              <button
-                type="button"
-                disabled={saving}
-                className={`${styles.btn} ${styles.btnPrimary}`}
-                onClick={() => void handlePatchAppointment({ status: 'confirmed' })}
-              >
-                ✅ Підтвердити
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                className={styles.btn}
-                onClick={() => void handlePatchAppointment({ status: 'completed' })}
-              >
-                🏁 Прийшов
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                className={styles.btn}
-                onClick={() => void handlePatchAppointment({ status: 'no_show' })}
-              >
-                🚫 Не з&apos;явився
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                className={`${styles.btn} ${styles.btnDanger}`}
-                onClick={() => void handlePatchAppointment({ status: 'cancelled' })}
-              >
-                ❌ Скасувати
-              </button>
+              {selectedAppt.status === 'pending' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => void handlePatchAppointment({ status: 'confirmed' })}
+                  >
+                    ✅ Підтвердити
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className={`${styles.btn} ${styles.btnDanger}`}
+                    onClick={() => void handlePatchAppointment({ status: 'cancelled' })}
+                  >
+                    ❌ Скасувати
+                  </button>
+                </>
+              )}
+              {selectedAppt.status === 'confirmed' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className={styles.btn}
+                    onClick={() => void handlePatchAppointment({ status: 'no_show' })}
+                  >
+                    🚫 Не з&apos;явився
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className={`${styles.btn} ${styles.btnDanger}`}
+                    onClick={() => void handlePatchAppointment({ status: 'cancelled' })}
+                  >
+                    ❌ Скасувати
+                  </button>
+                </>
+              )}
+              {(selectedAppt.status === 'cancelled' ||
+                selectedAppt.status === 'no_show' ||
+                selectedAppt.status === 'completed') && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  style={{ gridColumn: '1 / -1' }}
+                  onClick={() => void handlePatchAppointment({ status: 'confirmed' })}
+                >
+                  ↺ Відновити
+                </button>
+              )}
             </div>
 
             <div className={styles.field}>
@@ -825,18 +908,26 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               }}
             >
               <p className={styles.label}>Перенести візит</p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 100px auto', gap: '8px' }}>
-                <select
-                  className={styles.select}
-                  value={rescheduleBarberId}
-                  onChange={(e) => setRescheduleBarberId(Number(e.target.value))}
-                >
-                  {barbers.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: isBarberRole ? '120px auto' : '1fr 100px auto',
+                  gap: '8px',
+                }}
+              >
+                {!isBarberRole && (
+                  <select
+                    className={styles.select}
+                    value={rescheduleBarberId}
+                    onChange={(e) => setRescheduleBarberId(Number(e.target.value))}
+                  >
+                    {allBarbers.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   className={styles.input}
                   value={rescheduleTime}
@@ -849,7 +940,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                   className={styles.btn}
                   onClick={() =>
                     void handlePatchAppointment({
-                      barberId: rescheduleBarberId,
+                      ...(isBarberRole ? {} : { barberId: rescheduleBarberId }),
                       date,
                       startTime: rescheduleTime,
                     })

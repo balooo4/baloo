@@ -1,12 +1,13 @@
 import { APIError, type CollectionConfig } from 'payload'
 
-import { authenticated } from '../access'
+import { adminOnly, hideFromBarber, isAdminUser } from '../access'
 import { timeRangeFields } from '../fields/timeRange'
 import {
   acquireBarberLock,
   extractRelationshipId,
   findBarberConflicts,
 } from '../lib/booking'
+import { resolveServicePrice } from '../lib/pricing'
 import { notifyBarberNewAppointment } from '../lib/telegram'
 
 export const APPOINTMENT_STATUSES = [
@@ -27,16 +28,17 @@ export const Appointments: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'clientName',
-    defaultColumns: ['clientName', 'barber', 'service', 'startTime', 'status'],
+    defaultColumns: ['clientName', 'barber', 'service', 'price', 'startTime', 'status'],
     group: { uk: 'Записи', en: 'Bookings' },
+    hidden: hideFromBarber,
   },
   // Appointments contain personal data — admin-only for Payload REST.
   // Public booking goes through POST /api/appointments.
   access: {
-    read: authenticated,
-    create: authenticated,
-    update: authenticated,
-    delete: authenticated,
+    read: adminOnly,
+    create: adminOnly,
+    update: adminOnly,
+    delete: adminOnly,
   },
   // Composite index for "is this barber free in [start, end)?" lookups.
   indexes: [{ fields: ['barber', 'startTime'] }],
@@ -132,6 +134,23 @@ export const Appointments: CollectionConfig = {
         data.startTime = startTimeIso
         data.endTime = endTimeIso
 
+        // Snapshot price at booking time (or when service/barber changes) unless explicitly overridden by admin.
+        const resolvedPrice = resolveServicePrice(service, barber)
+        const isUpdate = Boolean(originalDoc?.id)
+        if (!isUpdate) {
+          if (typeof data.price !== 'number' || !isAdminUser(req.user)) {
+            data.price = resolvedPrice
+          }
+        } else {
+          const serviceChanged = extractRelationshipId(originalDoc?.service) !== serviceId
+          const barberChanged = extractRelationshipId(originalDoc?.barber) !== barberId
+          if ((serviceChanged || barberChanged) && (typeof data.price !== 'number' || !isAdminUser(req.user))) {
+            data.price = resolvedPrice
+          } else if (!isAdminUser(req.user)) {
+            data.price = typeof originalDoc?.price === 'number' ? originalDoc.price : resolvedPrice
+          }
+        }
+
         // Only active bookings (pending / confirmed) reserve a slot.
         if (status === 'pending' || status === 'confirmed') {
           await acquireBarberLock(req, barberId)
@@ -190,7 +209,7 @@ export const Appointments: CollectionConfig = {
               appointmentId: doc.id,
               telegramChatId: barber.telegramChatId,
               serviceTitle: service.title,
-              servicePrice: service.price,
+              servicePrice: typeof doc.price === 'number' ? doc.price : service.price,
               startTimeIso: doc.startTime,
               endTimeIso: doc.endTime,
               clientName: doc.clientName,
@@ -283,6 +302,19 @@ export const Appointments: CollectionConfig = {
         description: {
           uk: 'Внутрішній коментар для адміністратора або барбера.',
           en: 'Internal comment for admin or barber.',
+        },
+      },
+    },
+    {
+      name: 'price',
+      type: 'number',
+      label: { uk: 'Ціна (грн)', en: 'Price (UAH)' },
+      min: 0,
+      admin: {
+        position: 'sidebar',
+        description: {
+          uk: 'Фіксується автоматично за грейдом барбера на момент запису.',
+          en: 'Snapshotted automatically from barber grade at booking time.',
         },
       },
     },

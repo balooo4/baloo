@@ -2,6 +2,7 @@ import configPromise from '@payload-config'
 import { NextResponse } from 'next/server'
 import { APIError, getPayload } from 'payload'
 
+import { isAdminUser } from '@/access'
 import {
   formatKyivTime,
   getKyivDateString,
@@ -13,19 +14,34 @@ import {
 } from '@/lib/availability'
 import { extractRelationshipId } from '@/lib/booking'
 import { getMediaUrl } from '@/lib/storefront'
-import { TIME_REGEX, timeToMinutes } from '@/utilities/time'
 import type { Appointment } from '@/payload-types'
+import { TIME_REGEX, timeToMinutes } from '@/utilities/time'
 
-async function requireAdmin(request: Request) {
+async function getActorContext(request: Request) {
   const payload = await getPayload({ config: configPromise })
   const { user } = await payload.auth({ headers: request.headers })
-  return { payload, user }
+  if (!user) {
+    return { payload, user: null, isAdmin: false, barberProfileId: null }
+  }
+
+  const isAdmin = isAdminUser(user)
+  const barberProfileId = extractRelationshipId(
+    (user as { barberProfile?: unknown }).barberProfile,
+  )
+
+  return { payload, user, isAdmin, barberProfileId }
 }
 
 export async function GET(request: Request) {
-  const { payload, user } = await requireAdmin(request)
+  const { payload, user, isAdmin, barberProfileId } = await getActorContext(request)
   if (!user) {
-    return NextResponse.json({ error: 'Необхідна авторизація адміністратора.' }, { status: 401 })
+    return NextResponse.json({ error: 'Необхідна авторизація.' }, { status: 401 })
+  }
+  if (!isAdmin && !barberProfileId) {
+    return NextResponse.json(
+      { error: 'Профіль барбера не привʼязаний до облікового запису.' },
+      { status: 403 },
+    )
   }
 
   const { searchParams } = new URL(request.url)
@@ -90,7 +106,6 @@ export async function GET(request: Request) {
 
   const serviceById = new Map(servicesRes.docs.map((s) => [s.id, s]))
 
-  // Include any inactive services referenced by existing appointments on that day
   const missingServiceIds = Array.from(
     new Set(
       appointmentsRes.docs
@@ -121,24 +136,48 @@ export async function GET(request: Request) {
     const serviceId = extractRelationshipId(appt.service) ?? 0
     const barberId = extractRelationshipId(appt.barber) ?? 0
     const svc = serviceById.get(serviceId)
-    const price = svc?.price ?? 0
+    const snapshotPrice = typeof appt.price === 'number' ? appt.price : (svc?.price ?? 0)
+    const isOwnOrAdmin = isAdmin || barberId === barberProfileId
 
-    if (appt.status !== 'cancelled' && appt.status !== 'no_show') {
-      totalActive += 1
-      expectedRevenue += price
+    if (isOwnOrAdmin) {
+      if (appt.status !== 'cancelled' && appt.status !== 'no_show') {
+        totalActive += 1
+        expectedRevenue += snapshotPrice
+      }
+      if (appt.status === 'confirmed') confirmedCount += 1
+      if (appt.status === 'pending') pendingCount += 1
     }
-    if (appt.status === 'confirmed') confirmedCount += 1
-    if (appt.status === 'pending') pendingCount += 1
 
     const startDate = new Date(appt.startTime)
     const endDate = new Date(appt.endTime)
+
+    if (!isOwnOrAdmin) {
+      return {
+        id: appt.id,
+        barberId,
+        serviceId: 0,
+        serviceTitle: 'Зайнято',
+        servicePrice: null as number | null,
+        serviceDuration: svc?.durationMinutes ?? 60,
+        startTime: appt.startTime,
+        endTime: appt.endTime,
+        localStartTime: formatKyivTime(startDate),
+        localEndTime: formatKyivTime(endDate),
+        clientName: 'Зайнято',
+        clientPhone: '',
+        clientTelegram: null as string | null,
+        notes: null as string | null,
+        status: appt.status,
+        canEdit: false,
+      }
+    }
 
     return {
       id: appt.id,
       barberId,
       serviceId,
       serviceTitle: svc?.title ?? 'Послуга',
-      servicePrice: price,
+      servicePrice: snapshotPrice,
       serviceDuration: svc?.durationMinutes ?? 60,
       startTime: appt.startTime,
       endTime: appt.endTime,
@@ -149,26 +188,30 @@ export async function GET(request: Request) {
       clientTelegram: appt.clientTelegram ?? null,
       notes: appt.notes ?? null,
       status: appt.status,
+      canEdit: true,
     }
   })
 
   const blockedSlots = blockedRes.docs.map((slot) => {
     const startDate = new Date(slot.startTime)
     const endDate = new Date(slot.endTime)
+    const barberId = extractRelationshipId(slot.barber) ?? 0
     return {
       id: slot.id,
-      barberId: extractRelationshipId(slot.barber) ?? 0,
+      barberId,
       startTime: slot.startTime,
       endTime: slot.endTime,
       localStartTime: formatKyivTime(startDate),
       localEndTime: formatKyivTime(endDate),
       reason: slot.reason ?? null,
+      canEdit: isAdmin || barberId === barberProfileId,
     }
   })
 
   const barbers = barbersRes.docs.map((b) => ({
     id: b.id,
     name: b.name,
+    grade: b.grade ?? 'barber',
     photoUrl: getMediaUrl(b.photo),
     workingHours: b.workingHours ?? [],
   }))
@@ -178,6 +221,8 @@ export async function GET(request: Request) {
     title: s.title,
     durationMinutes: s.durationMinutes,
     price: s.price,
+    seniorPrice: s.seniorPrice ?? null,
+    topPrice: s.topPrice ?? null,
     barberIds: (s.barbers ?? [])
       .map((b) => extractRelationshipId(b))
       .filter((id): id is number => id !== null),
@@ -187,6 +232,10 @@ export async function GET(request: Request) {
     date,
     timezone: SHOP_TIMEZONE,
     dayOfWeek: getKyivDayOfWeek(date),
+    actor: {
+      role: isAdmin ? 'admin' : 'barber',
+      barberProfileId,
+    },
     barbers,
     services,
     appointments,
@@ -223,9 +272,15 @@ type PostBody =
     }
 
 export async function POST(request: Request) {
-  const { payload, user } = await requireAdmin(request)
+  const { payload, user, isAdmin, barberProfileId } = await getActorContext(request)
   if (!user) {
-    return NextResponse.json({ error: 'Необхідна авторизація адміністратора.' }, { status: 401 })
+    return NextResponse.json({ error: 'Необхідна авторизація.' }, { status: 401 })
+  }
+  if (!isAdmin && !barberProfileId) {
+    return NextResponse.json(
+      { error: 'Профіль барбера не привʼязаний до облікового запису.' },
+      { status: 403 },
+    )
   }
 
   let body: PostBody
@@ -241,6 +296,12 @@ export async function POST(request: Request) {
 
   if (!Number.isInteger(barberId) || barberId <= 0) {
     return NextResponse.json({ error: 'Оберіть барбера.' }, { status: 400 })
+  }
+  if (!isAdmin && barberId !== barberProfileId) {
+    return NextResponse.json(
+      { error: 'Ви можете створювати записи та блокування лише у своєму графіку.' },
+      { status: 403 },
+    )
   }
   if (!isValidDateString(date) || !TIME_REGEX.test(startTime)) {
     return NextResponse.json({ error: 'Вкажіть коректну дату та час початку.' }, { status: 400 })
@@ -261,7 +322,7 @@ export async function POST(request: Request) {
 
     const created = await payload.create({
       collection: 'blocked-slots',
-      overrideAccess: false,
+      overrideAccess: true,
       user,
       data: {
         barber: barberId,
@@ -302,13 +363,13 @@ export async function POST(request: Request) {
   try {
     const created = await payload.create({
       collection: 'appointments',
-      overrideAccess: false,
+      overrideAccess: true,
       user,
       data: {
         barber: barberId,
         service: serviceId,
         startTime: startUtc,
-        endTime: startUtc, // Recomputed in Appointments beforeValidate / beforeChange
+        endTime: startUtc,
         clientName,
         clientPhone,
         ...(clientTelegram ? { clientTelegram } : {}),
@@ -326,9 +387,15 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const { payload, user } = await requireAdmin(request)
+  const { payload, user, isAdmin, barberProfileId } = await getActorContext(request)
   if (!user) {
-    return NextResponse.json({ error: 'Необхідна авторизація адміністратора.' }, { status: 401 })
+    return NextResponse.json({ error: 'Необхідна авторизація.' }, { status: 401 })
+  }
+  if (!isAdmin && !barberProfileId) {
+    return NextResponse.json(
+      { error: 'Профіль барбера не привʼязаний до облікового запису.' },
+      { status: 403 },
+    )
   }
 
   let body: {
@@ -350,6 +417,27 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Некоректний appointmentId.' }, { status: 400 })
   }
 
+  const existing = await payload
+    .findByID({
+      collection: 'appointments',
+      id: appointmentId,
+      depth: 0,
+      overrideAccess: true,
+    })
+    .catch(() => null)
+
+  if (!existing) {
+    return NextResponse.json({ error: 'Запис не знайдено.' }, { status: 404 })
+  }
+
+  const existingBarberId = extractRelationshipId(existing.barber)
+  if (!isAdmin && existingBarberId !== barberProfileId) {
+    return NextResponse.json(
+      { error: 'Ви можете редагувати лише власні записи.' },
+      { status: 403 },
+    )
+  }
+
   const updateData: Record<string, unknown> = {}
 
   if (typeof body.status === 'string') {
@@ -362,6 +450,12 @@ export async function PATCH(request: Request) {
     const barberId = Number(body.barberId)
     if (!Number.isInteger(barberId) || barberId <= 0) {
       return NextResponse.json({ error: 'Некоректний barberId.' }, { status: 400 })
+    }
+    if (!isAdmin && barberId !== barberProfileId) {
+      return NextResponse.json(
+        { error: 'Барбер не може переносити запис до іншого майстра.' },
+        { status: 403 },
+      )
     }
     updateData.barber = barberId
   }
@@ -376,7 +470,7 @@ export async function PATCH(request: Request) {
     const updated = await payload.update({
       collection: 'appointments',
       id: appointmentId,
-      overrideAccess: false,
+      overrideAccess: true,
       user,
       data: updateData,
     })
@@ -390,9 +484,15 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const { payload, user } = await requireAdmin(request)
+  const { payload, user, isAdmin, barberProfileId } = await getActorContext(request)
   if (!user) {
-    return NextResponse.json({ error: 'Необхідна авторизація адміністратора.' }, { status: 401 })
+    return NextResponse.json({ error: 'Необхідна авторизація.' }, { status: 401 })
+  }
+  if (!isAdmin && !barberProfileId) {
+    return NextResponse.json(
+      { error: 'Профіль барбера не привʼязаний до облікового запису.' },
+      { status: 403 },
+    )
   }
 
   const { searchParams } = new URL(request.url)
@@ -402,10 +502,30 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Некоректний blockedSlotId.' }, { status: 400 })
   }
 
+  const slot = await payload
+    .findByID({
+      collection: 'blocked-slots',
+      id: blockedSlotId,
+      depth: 0,
+      overrideAccess: true,
+    })
+    .catch(() => null)
+
+  if (!slot) {
+    return NextResponse.json({ error: 'Блокування не знайдено.' }, { status: 404 })
+  }
+
+  if (!isAdmin && extractRelationshipId(slot.barber) !== barberProfileId) {
+    return NextResponse.json(
+      { error: 'Ви можете видаляти лише власні блокування.' },
+      { status: 403 },
+    )
+  }
+
   await payload.delete({
     collection: 'blocked-slots',
     id: blockedSlotId,
-    overrideAccess: false,
+    overrideAccess: true,
     user,
   })
 

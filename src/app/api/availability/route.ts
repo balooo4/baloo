@@ -11,6 +11,7 @@ import {
   type BusyInterval,
 } from '@/lib/availability'
 import { extractRelationshipId } from '@/lib/booking'
+import { formatServicePriceRange, resolveServicePrice } from '@/lib/pricing'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
@@ -191,6 +192,9 @@ export async function GET(request: Request) {
   }))
 
   const slots = mergeBarberSlots(perBarberSlots)
+  const barberPrices = Object.fromEntries(
+    eligibleBarbers.map((b) => [b.id, resolveServicePrice(service, b)]),
+  )
 
   return NextResponse.json({
     date,
@@ -200,6 +204,8 @@ export async function GET(request: Request) {
       title: service.title,
       durationMinutes: service.durationMinutes,
       price: service.price,
+      priceRange: formatServicePriceRange(service, eligibleBarbers),
+      barberPrices,
     },
     slots,
   })
