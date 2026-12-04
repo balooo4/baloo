@@ -11,6 +11,8 @@ import {
   kyivDateTimeToUtc,
 } from '@/lib/availability'
 import { extractRelationshipId } from '@/lib/booking'
+import { extractAppointmentServiceIds } from '@/lib/pricing'
+import { sendUpcomingAppointmentReminders } from '@/lib/reminders'
 import { escapeHtml, parseBlockTimeRange } from '@/lib/telegram'
 import type { Barber, Service } from '@/payload-types'
 
@@ -89,14 +91,23 @@ async function sendSchedule(ctx: BarberContext, payload: Payload, daysOffset: nu
     const end = new Date(appt.endTime)
     const timeLabel = `${formatKyivTime(start)}–${formatKyivTime(end)}`
     const icon = appt.status === 'confirmed' ? '✅' : '⏳'
-    const serviceTitle =
-      appt.service && typeof appt.service === 'object'
-        ? (appt.service as Service).title
-        : 'Послуга'
+
+    const titles: string[] = []
+    if (Array.isArray(appt.services) && appt.services.length > 0) {
+      for (const s of appt.services) {
+        if (s && typeof s === 'object' && 'title' in s) {
+          titles.push((s as Service).title)
+        }
+      }
+    }
+    if (titles.length === 0 && appt.service && typeof appt.service === 'object') {
+      titles.push((appt.service as Service).title)
+    }
+    const serviceLabel = titles.length > 0 ? titles.join(' + ') : 'Послуга'
     const tg = appt.clientTelegram ? ` (${escapeHtml(appt.clientTelegram)})` : ''
     items.push({
       startMs: start.getTime(),
-      line: `${icon} <b>${timeLabel}</b> — ${escapeHtml(serviceTitle)}\n   👤 ${escapeHtml(appt.clientName)} · ${escapeHtml(appt.clientPhone)}${tg}`,
+      line: `${icon} <b>${timeLabel}</b> — ${escapeHtml(serviceLabel)}\n   👤 ${escapeHtml(appt.clientName)} · ${escapeHtml(appt.clientPhone)}${tg}`,
     })
   }
 
@@ -186,7 +197,98 @@ async function main() {
   const payload = await getPayload({ config: configPromise })
   const bot = new Bot<BarberContext>(token)
 
-  // Auth / onboarding middleware
+  // Client deep-link handler (/start appt_<id>) before barber-only middleware
+  bot.use(async (ctx, next) => {
+    const text = ctx.message?.text?.trim() ?? ''
+    const match = text.match(/^\/start\s+appt_(\d+)$/)
+    if (!match || !ctx.chat?.id) {
+      await next()
+      return
+    }
+
+    const appointmentId = Number(match[1])
+    const chatId = String(ctx.chat.id)
+    const appointment = await payload
+      .findByID({
+        collection: 'appointments',
+        id: appointmentId,
+        depth: 1,
+        overrideAccess: true,
+      })
+      .catch(() => null)
+
+    if (!appointment || appointment.status === 'cancelled') {
+      await ctx.reply('На жаль, цей запис не знайдено або його вже скасовано.')
+      return
+    }
+
+    const clientId = extractRelationshipId(appointment.client)
+    if (clientId) {
+      await payload
+        .update({
+          collection: 'clients',
+          id: clientId,
+          data: { telegramChatId: chatId },
+          overrideAccess: true,
+        })
+        .catch(() => {})
+    }
+
+    const start = new Date(appointment.startTime)
+    const end = new Date(appointment.endTime)
+    const dateLabel = formatKyivShortDate(getKyivDateString(start))
+    const timeLabel = `${formatKyivTime(start)}–${formatKyivTime(end)}`
+    const barberName =
+      appointment.barber && typeof appointment.barber === 'object'
+        ? (appointment.barber as Barber).name
+        : 'Майстер'
+
+    const serviceTitles: string[] = []
+    if (Array.isArray(appointment.services) && appointment.services.length > 0) {
+      for (const s of appointment.services) {
+        if (s && typeof s === 'object' && 'title' in s) {
+          serviceTitles.push((s as Service).title)
+        }
+      }
+    }
+    if (serviceTitles.length === 0 && appointment.service && typeof appointment.service === 'object') {
+      serviceTitles.push((appointment.service as Service).title)
+    }
+    if (serviceTitles.length === 0) {
+      const ids = extractAppointmentServiceIds(appointment)
+      if (ids.length > 0) {
+        const res = await payload.find({
+          collection: 'services',
+          where: { id: { in: ids } },
+          limit: ids.length,
+          depth: 0,
+          overrideAccess: true,
+        })
+        for (const s of res.docs) serviceTitles.push(s.title)
+      }
+    }
+
+    const priceLine =
+      typeof appointment.price === 'number'
+        ? ` (${new Intl.NumberFormat('uk-UA').format(appointment.price)} грн)`
+        : ''
+
+    await ctx.reply(
+      [
+        '✅ <b>Нагадування увімкнено!</b>',
+        '',
+        `📅 <b>Дата:</b> ${dateLabel}`,
+        `🕒 <b>Час:</b> ${timeLabel}`,
+        `💈 <b>Майстер:</b> ${escapeHtml(barberName)}`,
+        `✂️ <b>Послуги:</b> ${escapeHtml(serviceTitles.join(' + ') || 'Послуга')}${priceLine}`,
+        '',
+        'Ми нагадаємо вам за 2 години до початку візиту.',
+      ].join('\n'),
+      { parse_mode: 'HTML' },
+    )
+  })
+
+  // Auth / onboarding middleware for barbers
   bot.use(async (ctx, next) => {
     const chatId = ctx.chat?.id ? String(ctx.chat.id) : null
     if (!chatId) return
@@ -400,12 +502,23 @@ async function main() {
     )
   })
 
+  // Check upcoming client reminders every 5 minutes while bot is running
+  const reminderTimer = setInterval(() => {
+    void sendUpcomingAppointmentReminders(payload).catch((err) => {
+      console.warn('[bot] Reminder sweep failed:', err)
+    })
+  }, 5 * 60_000)
+
   bot.catch((err) => {
     console.error('[bot] Error handling update:', err.error)
   })
 
   console.log(`[bot] Baloo Barber Bot starting in long-polling mode...`)
-  await bot.start()
+  try {
+    await bot.start()
+  } finally {
+    clearInterval(reminderTimer)
+  }
 }
 
 main().catch((err) => {

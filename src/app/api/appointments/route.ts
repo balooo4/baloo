@@ -17,7 +17,13 @@ import {
   MIN_LEAD_TIME_MINUTES,
 } from '@/lib/availability'
 import { extractRelationshipId, isWithinBarberWorkingHours } from '@/lib/booking'
-import { resolveServicePrice } from '@/lib/pricing'
+import { isValidPhone, normalizePhone } from '@/lib/phone'
+import { resolveServicesTotals } from '@/lib/pricing'
+import {
+  getEffectiveWorkHoursMap,
+  scheduleKey,
+  toWorkingHoursForDate,
+} from '@/lib/work-schedule'
 import type { Barber } from '@/payload-types'
 
 const APPOINTMENTS_PARAMS = {
@@ -30,15 +36,36 @@ export const PATCH = (request: Request) => REST_PATCH(configPromise)(request, AP
 export const PUT = (request: Request) => REST_PUT(configPromise)(request, APPOINTMENTS_PARAMS)
 export const OPTIONS = (request: Request) => REST_OPTIONS(configPromise)(request, APPOINTMENTS_PARAMS)
 
-const PHONE_REGEX = /^\+?[\d\s()-]{9,20}$/
-
 type PublicBookingBody = {
   serviceId?: unknown
+  serviceIds?: unknown
   barberId?: unknown
   startTime?: unknown
   clientName?: unknown
   clientPhone?: unknown
   clientTelegram?: unknown
+}
+
+function parseBodyServiceIds(body: PublicBookingBody): number[] {
+  if (Array.isArray(body.serviceIds) && body.serviceIds.length > 0) {
+    const ids = body.serviceIds
+      .map((v) =>
+        typeof v === 'number' && Number.isInteger(v)
+          ? v
+          : typeof v === 'string' && /^\d+$/.test(v)
+            ? Number(v)
+            : 0,
+      )
+      .filter((n) => n > 0)
+    return Array.from(new Set(ids))
+  }
+  if (typeof body.serviceId === 'number' && Number.isInteger(body.serviceId) && body.serviceId > 0) {
+    return [body.serviceId]
+  }
+  if (typeof body.serviceId === 'string' && /^\d+$/.test(body.serviceId)) {
+    return [Number(body.serviceId)]
+  }
+  return []
 }
 
 export async function POST(request: Request) {
@@ -61,12 +88,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Некоректний JSON у тілі запиту.' }, { status: 400 })
   }
 
-  const serviceId =
-    typeof body.serviceId === 'number' && Number.isInteger(body.serviceId)
-      ? body.serviceId
-      : typeof body.serviceId === 'string' && /^\d+$/.test(body.serviceId)
-        ? Number(body.serviceId)
-        : null
+  const serviceIds = parseBodyServiceIds(body)
 
   const isAnyBarber = body.barberId === undefined || body.barberId === null || body.barberId === 'any'
   const requestedBarberId = isAnyBarber
@@ -77,8 +99,8 @@ export async function POST(request: Request) {
         ? Number(body.barberId)
         : NaN
 
-  if (!serviceId || serviceId <= 0) {
-    return NextResponse.json({ error: 'Вкажіть коректний serviceId.' }, { status: 400 })
+  if (serviceIds.length === 0) {
+    return NextResponse.json({ error: 'Оберіть хоча б одну послугу.' }, { status: 400 })
   }
 
   if (requestedBarberId !== null && (Number.isNaN(requestedBarberId) || requestedBarberId <= 0)) {
@@ -102,13 +124,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Вкажіть коректне ім'я клієнта." }, { status: 400 })
   }
 
-  const clientPhone = typeof body.clientPhone === 'string' ? body.clientPhone.trim() : ''
-  if (!PHONE_REGEX.test(clientPhone)) {
+  const rawPhone = typeof body.clientPhone === 'string' ? body.clientPhone.trim() : ''
+  if (!isValidPhone(rawPhone)) {
     return NextResponse.json(
       { error: 'Невірний формат телефону (наприклад, +380 67 123 45 67).' },
       { status: 400 },
     )
   }
+  const clientPhone = normalizePhone(rawPhone)
 
   const clientTelegram =
     typeof body.clientTelegram === 'string' && body.clientTelegram.trim().length > 0
@@ -129,17 +152,24 @@ export async function POST(request: Request) {
     )
   }
 
-  const service = await payload
-    .findByID({
-      collection: 'services',
-      id: serviceId,
-      depth: 0,
-      overrideAccess: true,
-    })
-    .catch(() => null)
+  const servicesResult = await payload.find({
+    collection: 'services',
+    where: { id: { in: serviceIds } },
+    limit: serviceIds.length,
+    depth: 0,
+    overrideAccess: true,
+  })
 
-  if (!service || !service.isActive) {
-    return NextResponse.json({ error: 'Послугу не знайдено або вона неактивна.' }, { status: 404 })
+  const svcMap = new Map(servicesResult.docs.map((s) => [s.id, s]))
+  const selectedServices = serviceIds
+    .map((id) => svcMap.get(id))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s))
+
+  if (selectedServices.length !== serviceIds.length || selectedServices.some((s) => !s.isActive)) {
+    return NextResponse.json(
+      { error: 'Обрану послугу не знайдено або вона неактивна.' },
+      { status: 404 },
+    )
   }
 
   const minAllowedStartMs = Date.now() + MIN_LEAD_TIME_MINUTES * 60_000
@@ -150,14 +180,25 @@ export async function POST(request: Request) {
     )
   }
 
-  const endDate = new Date(startDate.getTime() + service.durationMinutes * 60_000)
-  const assignedBarberIds = (service.barbers ?? [])
+  const totalDuration = selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0)
+  const endDate = new Date(startDate.getTime() + totalDuration * 60_000)
+
+  let assignedBarberIds = (selectedServices[0].barbers ?? [])
     .map((b) => extractRelationshipId(b))
     .filter((id): id is number => id !== null)
 
+  for (const svc of selectedServices.slice(1)) {
+    const svcBarbers = new Set(
+      (svc.barbers ?? [])
+        .map((b) => extractRelationshipId(b))
+        .filter((id): id is number => id !== null),
+    )
+    assignedBarberIds = assignedBarberIds.filter((id) => svcBarbers.has(id))
+  }
+
   if (requestedBarberId !== null && !assignedBarberIds.includes(requestedBarberId)) {
     return NextResponse.json(
-      { error: 'Обраний барбер не надає цю послугу.' },
+      { error: 'Обраний барбер не надає всі вибрані послуги.' },
       { status: 400 },
     )
   }
@@ -165,7 +206,7 @@ export async function POST(request: Request) {
   const targetBarberIds = requestedBarberId !== null ? [requestedBarberId] : assignedBarberIds
   if (targetBarberIds.length === 0) {
     return NextResponse.json(
-      { error: 'Для цієї послуги наразі немає доступних барберів.' },
+      { error: 'Для вибраних послуг наразі немає доступних барберів.' },
       { status: 409 },
     )
   }
@@ -184,9 +225,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Барбера не знайдено або він неактивний.' }, { status: 404 })
   }
 
-  const workingCandidates = barbersResult.docs.filter((barber) =>
-    isWithinBarberWorkingHours(barber.workingHours, startDate, endDate),
-  )
+  const kyivDate = getKyivDateString(startDate)
+  const effectiveHoursMap = await getEffectiveWorkHoursMap(payload, barbersResult.docs, [kyivDate])
+
+  const workingCandidates = barbersResult.docs.filter((barber) => {
+    const effective = effectiveHoursMap.get(scheduleKey(barber.id, kyivDate))
+    const { totalDuration: barberDuration } = resolveServicesTotals(selectedServices, barber)
+    const barberEndDate = new Date(startDate.getTime() + barberDuration * 60_000)
+    return isWithinBarberWorkingHours(
+      effective ? toWorkingHoursForDate(kyivDate, effective) : barber.workingHours,
+      startDate,
+      barberEndDate,
+    )
+  })
 
   if (workingCandidates.length === 0) {
     const message =
@@ -234,7 +285,12 @@ export async function POST(request: Request) {
     ])
 
     const startMs = startDate.getTime()
-    const endMs = endDate.getTime()
+    const endMsByBarber = new Map<number, number>(
+      workingCandidates.map((b) => [
+        b.id,
+        startMs + resolveServicesTotals(selectedServices, b).totalDuration * 60_000,
+      ]),
+    )
     const busyBarberIds = new Set<number>()
     const dayCountByBarber = new Map<number, number>(candidateIds.map((id) => [id, 0]))
 
@@ -242,10 +298,11 @@ export async function POST(request: Request) {
       const bId = extractRelationshipId(appt.barber)
       if (bId === null) continue
       dayCountByBarber.set(bId, (dayCountByBarber.get(bId) ?? 0) + 1)
+      const candidateEndMs = endMsByBarber.get(bId) ?? endDate.getTime()
       if (
         intervalsOverlap(
           startMs,
-          endMs,
+          candidateEndMs,
           new Date(appt.startTime).getTime(),
           new Date(appt.endTime).getTime(),
         )
@@ -257,10 +314,11 @@ export async function POST(request: Request) {
     for (const blocked of dayBlocked.docs) {
       const bId = extractRelationshipId(blocked.barber)
       if (bId === null) continue
+      const candidateEndMs = endMsByBarber.get(bId) ?? endDate.getTime()
       if (
         intervalsOverlap(
           startMs,
-          endMs,
+          candidateEndMs,
           new Date(blocked.startTime).getTime(),
           new Date(blocked.endTime).getTime(),
         )
@@ -292,7 +350,8 @@ export async function POST(request: Request) {
         collection: 'appointments',
         overrideAccess: true,
         data: {
-          service: service.id,
+          services: serviceIds,
+          service: serviceIds[0],
           barber: candidate.id,
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
@@ -306,7 +365,9 @@ export async function POST(request: Request) {
       const resolvedPrice =
         typeof created.price === 'number'
           ? created.price
-          : resolveServicePrice(service, candidate)
+          : resolveServicesTotals(selectedServices, candidate).totalPrice
+
+      const combinedTitle = selectedServices.map((s) => s.title).join(' + ')
 
       return NextResponse.json(
         {
@@ -316,10 +377,15 @@ export async function POST(request: Request) {
             price: resolvedPrice,
             startTime: created.startTime,
             endTime: created.endTime,
+            services: selectedServices.map((s) => ({
+              id: s.id,
+              title: s.title,
+              durationMinutes: s.durationMinutes,
+            })),
             service: {
-              id: service.id,
-              title: service.title,
-              durationMinutes: service.durationMinutes,
+              id: selectedServices[0].id,
+              title: combinedTitle,
+              durationMinutes: totalDuration,
               price: resolvedPrice,
             },
             barber: {

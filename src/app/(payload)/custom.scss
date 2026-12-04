@@ -8,3 +8,106 @@
 .step-nav > .step-nav__home:only-child {
   display: none;
 }
+
+/* Sidebar visual hierarchy */
+.nav .nav-group {
+  margin-top: 12px;
+  margin-bottom: 6px;
+}
+
+.nav .nav-group:first-of-type {
+  margin-top: 4px;
+}
+
+.nav .nav-group__toggle {
+  align-items: center;
+  padding: 4px 10px;
+  margin-bottom: 4px;
+  color: var(--theme-elevation-450);
+}
+
+.nav .nav-group__label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+}
+
+.nav .nav-group__indicator svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 0;
+}
+
+.nav .nav__link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border-radius: 6px;
+  text-decoration: none;
+  color: var(--theme-elevation-750);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav .nav__link:hover,
+.nav a.nav__link:focus-visible {
+  text-decoration: none;
+  background-color: var(--theme-elevation-100);
+  color: var(--theme-text);
+}
+
+.nav .nav__link.active,
+.nav .nav__link:has(.nav__link-indicator) {
+  background-color: rgba(200, 162, 106, 0.14);
+  color: #e6c994;
+  font-weight: 600;
+  padding-inline-start: 10px;
+}
+
+.nav .nav__link-indicator {
+  display: none;
+}
+
+.nav .baloo-nav-group {
+  width: 100%;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--theme-elevation-150);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav .baloo-nav-group__label {
+  padding: 4px 10px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  color: var(--theme-elevation-450);
+}
+
+/* Align top-right profile avatar spacing symmetrically on desktop */
+@media (min-width: 1025px) {
+  .app-header__content {
+    padding-inline-end: 22px;
+  }
+}
+
+/* Tighten Photo column in Barbers list table and hide sort arrows */
+.collection-list--barbers #heading-photo,
+.collection-list--barbers .cell-photo {
+  width: 68px;
+  min-width: 68px;
+  max-width: 68px;
+}
+
+.collection-list--barbers #heading-photo .sort-column__buttons {
+  display: none;
+}

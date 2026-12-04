@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 
-import { BARBER_GRADE_LABELS, formatServicePriceRange, type BarberGrade } from '@/lib/pricing'
+import { formatServicePriceRange, resolveBarberGradeInfo } from '@/lib/pricing'
 import {
   getActiveBarbers,
   getActiveServices,
@@ -22,7 +22,9 @@ export async function generateMetadata(): Promise<Metadata> {
     'Точні чоловічі стрижки, догляд за бородою та авторська атмосфера. Онлайн-запис до майстрів Baloo Barbers.'
 
   return {
-    title,
+    title: {
+      absolute: title,
+    },
     description,
     openGraph: {
       title,
@@ -205,9 +207,16 @@ export default async function HomePage() {
                         )}
                         <div>
                           <h3 className="text-lg font-bold text-[#F5F5F7]">{barber.name}</h3>
-                          <span className="mt-1 inline-block rounded-sm border border-[#C8A26A]/40 bg-[#0B0B0D] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[#C8A26A]">
-                            {BARBER_GRADE_LABELS[(barber.grade as BarberGrade) ?? 'barber']}
-                          </span>
+                          {(() => {
+                            const gradeInfo = resolveBarberGradeInfo(
+                              barber.grade as number | { id: number; name: string } | null,
+                            )
+                            return gradeInfo ? (
+                              <span className="mt-1 inline-block rounded-sm border border-[#C8A26A]/40 bg-[#0B0B0D] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[#C8A26A]">
+                                {gradeInfo.name}
+                              </span>
+                            ) : null
+                          })()}
                         </div>
                       </div>
 

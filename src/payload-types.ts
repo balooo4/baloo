@@ -68,9 +68,12 @@ export interface Config {
   blocks: {};
   collections: {
     barbers: Barber;
+    'barber-grades': BarberGrade;
     services: Service;
     appointments: Appointment;
+    clients: Client;
     'blocked-slots': BlockedSlot;
+    'work-schedules': WorkSchedule;
     products: Product;
     media: Media;
     users: User;
@@ -82,9 +85,12 @@ export interface Config {
   collectionsJoins: {};
   collectionsSelect: {
     barbers: BarbersSelect<false> | BarbersSelect<true>;
+    'barber-grades': BarberGradesSelect<false> | BarberGradesSelect<true>;
     services: ServicesSelect<false> | ServicesSelect<true>;
     appointments: AppointmentsSelect<false> | AppointmentsSelect<true>;
+    clients: ClientsSelect<false> | ClientsSelect<true>;
     'blocked-slots': BlockedSlotsSelect<false> | BlockedSlotsSelect<true>;
+    'work-schedules': WorkSchedulesSelect<false> | WorkSchedulesSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
@@ -148,7 +154,7 @@ export interface Barber {
    * Used by the Telegram bot to notify about new bookings.
    */
   telegramChatId?: string | null;
-  grade: 'barber' | 'senior' | 'top';
+  grade?: (number | null) | BarberGrade;
   isActive?: boolean | null;
   /**
    * Day of week: 0 = Sunday, 1 = Monday … 6 = Saturday.
@@ -186,6 +192,24 @@ export interface Media {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "barber-grades".
+ */
+export interface BarberGrade {
+  id: number;
+  name: string;
+  /**
+   * Generated automatically from name if left blank.
+   */
+  slug: string;
+  /**
+   * 1 = first in the list, 2 = second, etc.
+   */
+  sortOrder?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "services".
  */
 export interface Service {
@@ -200,18 +224,19 @@ export interface Service {
    */
   durationMinutes: number;
   price: number;
-  /**
-   * Optional — falls back to base price when empty.
-   */
-  seniorPrice?: number | null;
-  /**
-   * Optional — falls back to base price when empty.
-   */
-  topPrice?: number | null;
+  gradeOverrides?:
+    | {
+        grade: number | BarberGrade;
+        price?: number | null;
+        durationMinutes?: number | null;
+        id?: string | null;
+      }[]
+    | null;
   barberOverrides?:
     | {
         barber: number | Barber;
-        price: number;
+        price?: number | null;
+        durationMinutes?: number | null;
         id?: string | null;
       }[]
     | null;
@@ -226,11 +251,12 @@ export interface Service {
  */
 export interface Appointment {
   id: number;
-  service: number | Service;
+  services: (number | Service)[];
   barber: number | Barber;
+  service?: (number | null) | Service;
   startTime: string;
   /**
-   * Calculated automatically from service duration.
+   * Calculated automatically from total service duration.
    */
   endTime: string;
   clientName: string;
@@ -240,12 +266,33 @@ export interface Appointment {
    * Internal comment for admin or barber.
    */
   notes?: string | null;
+  client?: (number | null) | Client;
   /**
    * Snapshotted automatically from barber grade at booking time.
    */
   price?: number | null;
   color?: ('default' | 'peach' | 'amber' | 'mint' | 'sky' | 'indigo' | 'rose') | null;
   status: 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled';
+  reminderSent?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "clients".
+ */
+export interface Client {
+  id: number;
+  name: string;
+  phone: string;
+  /**
+   * Haircut preferences and notes visible to admins and barbers.
+   */
+  notes?: string | null;
+  telegramChatId?: string | null;
+  visitsCount?: number | null;
+  noShowCount?: number | null;
+  lastVisitAt?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -261,6 +308,23 @@ export interface BlockedSlot {
   startTime: string;
   endTime: string;
   reason?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "work-schedules".
+ */
+export interface WorkSchedule {
+  id: number;
+  displayTitle?: string | null;
+  barber: number | Barber;
+  date: string;
+  dayType: 'working' | 'day_off' | 'sick_leave' | 'vacation';
+  isWorking?: boolean | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  note?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -366,6 +430,10 @@ export interface PayloadLockedDocument {
         value: number | Barber;
       } | null)
     | ({
+        relationTo: 'barber-grades';
+        value: number | BarberGrade;
+      } | null)
+    | ({
         relationTo: 'services';
         value: number | Service;
       } | null)
@@ -374,8 +442,16 @@ export interface PayloadLockedDocument {
         value: number | Appointment;
       } | null)
     | ({
+        relationTo: 'clients';
+        value: number | Client;
+      } | null)
+    | ({
         relationTo: 'blocked-slots';
         value: number | BlockedSlot;
+      } | null)
+    | ({
+        relationTo: 'work-schedules';
+        value: number | WorkSchedule;
       } | null)
     | ({
         relationTo: 'products';
@@ -457,6 +533,17 @@ export interface BarbersSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "barber-grades_select".
+ */
+export interface BarberGradesSelect<T extends boolean = true> {
+  name?: T;
+  slug?: T;
+  sortOrder?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "services_select".
  */
 export interface ServicesSelect<T extends boolean = true> {
@@ -464,13 +551,20 @@ export interface ServicesSelect<T extends boolean = true> {
   slug?: T;
   durationMinutes?: T;
   price?: T;
-  seniorPrice?: T;
-  topPrice?: T;
+  gradeOverrides?:
+    | T
+    | {
+        grade?: T;
+        price?: T;
+        durationMinutes?: T;
+        id?: T;
+      };
   barberOverrides?:
     | T
     | {
         barber?: T;
         price?: T;
+        durationMinutes?: T;
         id?: T;
       };
   barbers?: T;
@@ -483,17 +577,35 @@ export interface ServicesSelect<T extends boolean = true> {
  * via the `definition` "appointments_select".
  */
 export interface AppointmentsSelect<T extends boolean = true> {
-  service?: T;
+  services?: T;
   barber?: T;
+  service?: T;
   startTime?: T;
   endTime?: T;
   clientName?: T;
   clientPhone?: T;
   clientTelegram?: T;
   notes?: T;
+  client?: T;
   price?: T;
   color?: T;
   status?: T;
+  reminderSent?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "clients_select".
+ */
+export interface ClientsSelect<T extends boolean = true> {
+  name?: T;
+  phone?: T;
+  notes?: T;
+  telegramChatId?: T;
+  visitsCount?: T;
+  noShowCount?: T;
+  lastVisitAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -506,6 +618,22 @@ export interface BlockedSlotsSelect<T extends boolean = true> {
   startTime?: T;
   endTime?: T;
   reason?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "work-schedules_select".
+ */
+export interface WorkSchedulesSelect<T extends boolean = true> {
+  displayTitle?: T;
+  barber?: T;
+  date?: T;
+  dayType?: T;
+  isWorking?: T;
+  startTime?: T;
+  endTime?: T;
+  note?: T;
   updatedAt?: T;
   createdAt?: T;
 }

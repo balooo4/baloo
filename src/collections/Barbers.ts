@@ -50,7 +50,7 @@ export const Barbers: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'name',
-    defaultColumns: ['name', 'grade', 'isActive', 'telegramChatId', 'updatedAt'],
+    defaultColumns: ['photo', 'name', 'grade', 'isActive', 'telegramChatId', 'updatedAt'],
     group: { uk: 'Барбершоп', en: 'Barbershop' },
     hidden: hideFromBarber,
   },
@@ -73,6 +73,11 @@ export const Barbers: CollectionConfig = {
       type: 'upload',
       relationTo: 'media',
       label: { uk: 'Фото', en: 'Photo' },
+      admin: {
+        components: {
+          Cell: '/components/admin/BarberPhotoCell#BarberPhotoCell',
+        },
+      },
     },
     {
       name: 'bio',
@@ -95,15 +100,10 @@ export const Barbers: CollectionConfig = {
     },
     {
       name: 'grade',
-      type: 'select',
+      type: 'relationship',
+      relationTo: 'barber-grades',
       label: { uk: 'Грейд майстра', en: 'Grade' },
-      required: true,
-      defaultValue: 'barber',
-      options: [
-        { value: 'barber', label: { uk: 'Барбер', en: 'Barber' } },
-        { value: 'senior', label: { uk: 'Старший барбер', en: 'Senior barber' } },
-        { value: 'top', label: { uk: 'Топ-барбер', en: 'Top barber' } },
-      ],
+      index: true,
       admin: { position: 'sidebar' },
     },
     {

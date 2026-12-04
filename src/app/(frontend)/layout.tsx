@@ -18,7 +18,6 @@ const manrope = Manrope({
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings()
-  const title = settings.defaultSeo?.metaTitle || 'Baloo Barbers — Чоловічий барбершоп'
   const description =
     settings.defaultSeo?.metaDescription ||
     'Чоловічі стрижки, моделювання бороди та професійний догляд у Baloo Barbers. Зручний онлайн-запис.'
@@ -26,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(getSiteUrl()),
     title: {
-      default: title,
+      default: 'Baloo Barbers',
       template: '%s — Baloo Barbers',
     },
     description,

@@ -8,7 +8,8 @@ export function escapeHtml(value: string): string {
 export type NewAppointmentNotificationInput = {
   appointmentId: number
   telegramChatId: string
-  serviceTitle: string
+  serviceTitle?: string
+  serviceTitles?: string[]
   servicePrice: number
   startTimeIso: string
   endTimeIso: string
@@ -33,11 +34,15 @@ export function formatNewAppointmentMessage(
   const dateLabel = kyivDateFormatter.format(startDate)
   const timeRange = `${formatKyivTime(startDate)}–${formatKyivTime(endDate)}`
   const priceLabel = `${new Intl.NumberFormat('uk-UA').format(input.servicePrice)} грн`
+  const servicesLabel =
+    input.serviceTitles && input.serviceTitles.length > 0
+      ? input.serviceTitles.join(' + ')
+      : input.serviceTitle || 'Послуга'
 
   const lines = [
     '💈 <b>Новий запис!</b>',
     '',
-    `✂️ <b>Послуга:</b> ${escapeHtml(input.serviceTitle)} (${priceLabel})`,
+    `✂️ <b>Послуги:</b> ${escapeHtml(servicesLabel)} (${priceLabel})`,
     `📅 <b>Дата:</b> ${escapeHtml(dateLabel)}`,
     `🕒 <b>Час:</b> ${escapeHtml(timeRange)}`,
     `👤 <b>Клієнт:</b> ${escapeHtml(input.clientName)}`,
@@ -49,6 +54,33 @@ export function formatNewAppointmentMessage(
   }
 
   return lines.join('\n')
+}
+
+export function formatClientReminderMessage(input: {
+  barberName: string
+  serviceTitles: string[]
+  servicePrice: number
+  startTimeIso: string
+  endTimeIso: string
+}): string {
+  const startDate = new Date(input.startTimeIso)
+  const endDate = new Date(input.endTimeIso)
+  const dateLabel = kyivDateFormatter.format(startDate)
+  const timeRange = `${formatKyivTime(startDate)}–${formatKyivTime(endDate)}`
+  const priceLabel = `${new Intl.NumberFormat('uk-UA').format(input.servicePrice)} грн`
+  const servicesLabel =
+    input.serviceTitles.length > 0 ? input.serviceTitles.join(' + ') : 'Послуга'
+
+  return [
+    '⏰ <b>Нагадування про візит до Baloo Barbers!</b>',
+    '',
+    `📅 <b>Дата:</b> ${escapeHtml(dateLabel)}`,
+    `🕒 <b>Час:</b> ${escapeHtml(timeRange)}`,
+    `💈 <b>Майстер:</b> ${escapeHtml(input.barberName)}`,
+    `✂️ <b>Послуги:</b> ${escapeHtml(servicesLabel)} (${priceLabel})`,
+    '',
+    'Чекаємо на вас!',
+  ].join('\n')
 }
 
 /**
@@ -75,41 +107,51 @@ export function parseBlockTimeRange(
   return { startTime, endTime }
 }
 
-export async function notifyBarberNewAppointment(
-  input: NewAppointmentNotificationInput,
-): Promise<void> {
+export async function sendTelegramMessage(
+  chatId: string,
+  text: string,
+  replyMarkup?: unknown,
+): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
   if (!token) {
-    console.warn('[telegram] TELEGRAM_BOT_TOKEN is not set; skipping barber notification.')
-    return
+    console.warn('[telegram] TELEGRAM_BOT_TOKEN is not set; skipping message.')
+    return false
   }
-
-  const text = formatNewAppointmentMessage(input)
 
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        chat_id: input.telegramChatId,
+        chat_id: chatId,
         text,
         parse_mode: 'HTML',
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: '✅ Підтвердити', callback_data: `appt:confirm:${input.appointmentId}` },
-              { text: '❌ Скасувати', callback_data: `appt:cancel:${input.appointmentId}` },
-            ],
-          ],
-        },
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     })
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '')
       console.warn(`[telegram] sendMessage failed (${res.status}): ${errBody}`)
+      return false
     }
+    return true
   } catch (err) {
-    console.warn('[telegram] Failed to send barber notification:', err)
+    console.warn('[telegram] Failed to send Telegram message:', err)
+    return false
   }
+}
+
+export async function notifyBarberNewAppointment(
+  input: NewAppointmentNotificationInput,
+): Promise<void> {
+  const text = formatNewAppointmentMessage(input)
+  await sendTelegramMessage(input.telegramChatId, text, {
+    inline_keyboard: [
+      [
+        { text: '✅ Підтвердити', callback_data: `appt:confirm:${input.appointmentId}` },
+        { text: '❌ Скасувати', callback_data: `appt:cancel:${input.appointmentId}` },
+      ],
+    ],
+  })
 }

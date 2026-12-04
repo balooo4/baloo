@@ -11,17 +11,44 @@ import {
   type BusyInterval,
 } from '@/lib/availability'
 import { extractRelationshipId } from '@/lib/booking'
-import { formatServicePriceRange, resolveServicePrice } from '@/lib/pricing'
+import {
+  formatServicesDurationRange,
+  formatServicesPriceRange,
+  resolveServicesTotals,
+} from '@/lib/pricing'
+import {
+  getEffectiveWorkHoursMap,
+  scheduleKey,
+  toWorkingHoursForDate,
+} from '@/lib/work-schedule'
+
+function parseServiceIds(searchParams: URLSearchParams): number[] {
+  const multi = searchParams.getAll('serviceIds')
+  const rawTokens =
+    multi.length > 0
+      ? multi.flatMap((v) => v.split(','))
+      : searchParams.get('serviceId')
+        ? [searchParams.get('serviceId')!]
+        : []
+
+  const ids = rawTokens
+    .map((t) => t.trim())
+    .filter((t) => /^\d+$/.test(t))
+    .map(Number)
+    .filter((n) => n > 0)
+
+  return Array.from(new Set(ids))
+}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const serviceIdRaw = searchParams.get('serviceId')
+  const serviceIds = parseServiceIds(searchParams)
   const date = searchParams.get('date')
   const barberIdRaw = searchParams.get('barberId')
 
-  if (!serviceIdRaw || !/^\d+$/.test(serviceIdRaw)) {
+  if (serviceIds.length === 0) {
     return NextResponse.json(
-      { error: 'Параметр serviceId є обовʼязковим і має бути числом.' },
+      { error: 'Оберіть хоча б одну послугу (serviceIds або serviceId).' },
       { status: 400 },
     )
   }
@@ -41,47 +68,65 @@ export async function GET(request: Request) {
     )
   }
 
-  const serviceId = Number(serviceIdRaw)
   const requestedBarberId = isSpecificBarber ? Number(barberIdRaw) : null
-
   const payload = await getPayload({ config: configPromise })
 
-  const service = await payload
-    .findByID({
-      collection: 'services',
-      id: serviceId,
-      depth: 0,
-      overrideAccess: true,
-    })
-    .catch(() => null)
+  const servicesResult = await payload.find({
+    collection: 'services',
+    where: { id: { in: serviceIds } },
+    limit: serviceIds.length,
+    depth: 0,
+    overrideAccess: true,
+  })
 
-  if (!service || !service.isActive) {
+  const svcMap = new Map(servicesResult.docs.map((s) => [s.id, s]))
+  const selectedServices = serviceIds
+    .map((id) => svcMap.get(id))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s))
+
+  if (selectedServices.length !== serviceIds.length || selectedServices.some((s) => !s.isActive)) {
     return NextResponse.json({ error: 'Послугу не знайдено.' }, { status: 404 })
   }
 
-  const assignedBarberIds = (service.barbers ?? [])
+  const totalDuration = selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0)
+
+  // Intersection of barbers assigned to ALL selected services
+  let assignedBarberIds = (selectedServices[0].barbers ?? [])
     .map((b) => extractRelationshipId(b))
     .filter((id): id is number => id !== null)
 
+  for (const svc of selectedServices.slice(1)) {
+    const svcBarbers = new Set(
+      (svc.barbers ?? [])
+        .map((b) => extractRelationshipId(b))
+        .filter((id): id is number => id !== null),
+    )
+    assignedBarberIds = assignedBarberIds.filter((id) => svcBarbers.has(id))
+  }
+
   if (requestedBarberId !== null && !assignedBarberIds.includes(requestedBarberId)) {
     return NextResponse.json(
-      { error: 'Обраний барбер не надає цю послугу.' },
+      { error: 'Обраний барбер не надає всі вибрані послуги.' },
       { status: 400 },
     )
   }
 
   const targetBarberIds = requestedBarberId !== null ? [requestedBarberId] : assignedBarberIds
 
+  const servicesSummary = selectedServices.map((s) => ({
+    id: s.id,
+    title: s.title,
+    durationMinutes: s.durationMinutes,
+    price: s.price,
+  }))
+
   if (targetBarberIds.length === 0) {
     return NextResponse.json({
       date,
       timezone: SHOP_TIMEZONE,
-      service: {
-        id: service.id,
-        title: service.title,
-        durationMinutes: service.durationMinutes,
-        price: service.price,
-      },
+      totalDuration,
+      services: servicesSummary,
+      service: servicesSummary[0],
       slots: [],
     })
   }
@@ -107,12 +152,9 @@ export async function GET(request: Request) {
     return NextResponse.json({
       date,
       timezone: SHOP_TIMEZONE,
-      service: {
-        id: service.id,
-        title: service.title,
-        durationMinutes: service.durationMinutes,
-        price: service.price,
-      },
+      totalDuration,
+      services: servicesSummary,
+      service: servicesSummary[0],
       slots: [],
     })
   }
@@ -179,34 +221,50 @@ export async function GET(request: Request) {
     }
   }
 
+  const effectiveHoursMap = await getEffectiveWorkHoursMap(payload, eligibleBarbers, [date])
+
   const now = new Date()
-  const perBarberSlots = eligibleBarbers.map((barber) => ({
-    barberId: barber.id,
-    slots: calculateAvailableSlots({
-      date,
-      durationMinutes: service.durationMinutes,
-      workingHours: barber.workingHours,
-      busyIntervals: busyByBarber.get(barber.id) ?? [],
-      now,
-    }),
-  }))
+  const perBarberSlots = eligibleBarbers.map((barber) => {
+    const effective = effectiveHoursMap.get(scheduleKey(barber.id, date))
+    const { totalDuration: barberDuration } = resolveServicesTotals(selectedServices, barber)
+    return {
+      barberId: barber.id,
+      slots: calculateAvailableSlots({
+        date,
+        durationMinutes: barberDuration,
+        workingHours: effective ? toWorkingHoursForDate(date, effective) : barber.workingHours,
+        busyIntervals: busyByBarber.get(barber.id) ?? [],
+        now,
+      }),
+    }
+  })
 
   const slots = mergeBarberSlots(perBarberSlots)
   const barberPrices = Object.fromEntries(
-    eligibleBarbers.map((b) => [b.id, resolveServicePrice(service, b)]),
+    eligibleBarbers.map((b) => [b.id, resolveServicesTotals(selectedServices, b).totalPrice]),
   )
+  const barberDurations = Object.fromEntries(
+    eligibleBarbers.map((b) => [b.id, resolveServicesTotals(selectedServices, b).totalDuration]),
+  )
+  const durationRange = formatServicesDurationRange(selectedServices, eligibleBarbers)
 
   return NextResponse.json({
     date,
     timezone: SHOP_TIMEZONE,
+    totalDuration,
+    durationRange,
+    barberDurations,
+    services: servicesSummary,
     service: {
-      id: service.id,
-      title: service.title,
-      durationMinutes: service.durationMinutes,
-      price: service.price,
-      priceRange: formatServicePriceRange(service, eligibleBarbers),
+      ...servicesSummary[0],
+      durationMinutes: totalDuration,
+      durationRange,
+      priceRange: formatServicesPriceRange(selectedServices, eligibleBarbers),
       barberPrices,
+      barberDurations,
     },
+    priceRange: formatServicesPriceRange(selectedServices, eligibleBarbers),
+    barberPrices,
     slots,
   })
 }

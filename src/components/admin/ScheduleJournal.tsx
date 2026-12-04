@@ -1,7 +1,11 @@
 'use client'
 
+import { useStepNav } from '@payloadcms/ui'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { resolveServicesTotals, type PricedGrade } from '@/lib/pricing'
 import { timeToMinutes } from '@/utilities/time'
 
 import styles from './ScheduleJournal.module.css'
@@ -59,12 +63,30 @@ type WorkingHour = {
   endTime?: string | null
 }
 
+type EffectiveSchedule = {
+  dayType?: 'working' | 'day_off' | 'sick_leave' | 'vacation'
+  isWorking: boolean
+  startTime: string | null
+  endTime: string | null
+  isOverride: boolean
+  note: string | null
+}
+
+function getOffDayLabel(wh?: { dayType?: string } | null): string {
+  if (wh?.dayType === 'sick_leave') return 'Лікарняний'
+  if (wh?.dayType === 'vacation') return 'Відпустка'
+  return 'Вихідний'
+}
+
 type ScheduleBarber = {
   id: number
   name: string
-  grade?: string
+  grade?: PricedGrade | null
+  gradeId?: number | null
+  gradeName?: string
   photoUrl: string | null
   workingHours: WorkingHour[]
+  schedulesByDate?: Record<string, EffectiveSchedule>
 }
 
 type ScheduleService = {
@@ -72,13 +94,34 @@ type ScheduleService = {
   title: string
   durationMinutes: number
   price: number
+  gradeOverrides?: Array<{
+    gradeId: number | null
+    price: number | null
+    durationMinutes?: number | null
+  }>
+  barberOverrides: Array<{
+    barberId: number | null
+    price: number | null
+    durationMinutes?: number | null
+  }>
   barberIds: number[]
+}
+
+type CrmClientSearchItem = {
+  id: number
+  name: string
+  phone: string
+  notes: string
+  visitsCount: number
+  noShowCount: number
 }
 
 type ScheduleAppointment = {
   id: number
   barberId: number
   serviceId: number
+  serviceIds: number[]
+  serviceTitles: string[]
   serviceTitle: string
   servicePrice: number | null
   serviceDuration: number
@@ -87,9 +130,14 @@ type ScheduleAppointment = {
   localDate: string
   localStartTime: string
   localEndTime: string
+  clientId: number | null
   clientName: string
   clientPhone: string
   clientTelegram: string | null
+  clientNotes: string
+  clientVisitsCount: number
+  clientNoShowCount: number
+  isNewClient: boolean
   notes: string | null
   color: AppointmentColor
   status: AppointmentStatus
@@ -108,9 +156,43 @@ type ScheduleBlockedSlot = {
   canEdit: boolean
 }
 
+type ListRangeMode = 'day' | 'week' | 'month' | 'custom'
+
+function getSpanDays(fromStr: string, toStr: string): number {
+  const [fy, fm, fd] = fromStr.split('-').map(Number)
+  const [ty, tm, td] = toStr.split('-').map(Number)
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000) + 1
+}
+
+function getWeekBounds(dateStr: string): { from: string; to: string } {
+  const dow = getDayOfWeekFromDate(dateStr)
+  const offset = dow === 0 ? -6 : 1 - dow
+  const from = shiftDate(dateStr, offset)
+  return { from, to: shiftDate(from, 6) }
+}
+
+function getMonthBounds(dateStr: string): { from: string; to: string } {
+  const [y, m] = dateStr.split('-').map(Number)
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const prefix = dateStr.slice(0, 7)
+  return { from: `${prefix}-01`, to: `${prefix}-${String(days).padStart(2, '0')}` }
+}
+
+function formatListDateHeading(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  return new Intl.DateTimeFormat('uk-UA', {
+    timeZone: 'Europe/Kyiv',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)))
+}
+
 type ScheduleData = {
-  mode: 'day' | 'week'
+  mode: 'day' | 'week' | 'range'
   date: string
+  from?: string
+  to?: string
   weekDays: string[]
   selectedBarberId: number | null
   dayOfWeek: number
@@ -190,6 +272,15 @@ function getRingColor(percent: number, isWorkingDay: boolean): string | null {
 const WEEKDAY_HEADERS_UK = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'] as const
 
 export function ScheduleJournal({ initialDate }: { initialDate: string }) {
+  const { setStepNav } = useStepNav()
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const handledClientIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    setStepNav([{ label: 'Журнал записів' }])
+  }, [setStepNav])
+
   const [date, setDate] = useState(initialDate)
   const [viewMode, setViewMode] = useState<ViewMode>('day')
   const [weekBarberId, setWeekBarberId] = useState<number | null>(null)
@@ -210,6 +301,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     hiddenBarberIds: [],
   })
   const [refreshTick, setRefreshTick] = useState(0)
+  const [listRangeMode, setListRangeMode] = useState<ListRangeMode>('day')
+  const [customFrom, setCustomFrom] = useState(initialDate)
+  const [customTo, setCustomTo] = useState(shiftDate(initialDate, 6))
+  const [rangeHint, setRangeHint] = useState<string | null>(null)
 
   const [scheduleState, setScheduleState] = useState<{
     key: string | null
@@ -318,7 +413,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     startTime: string
     tab: 'appointment' | 'blocked-slot'
   } | null>(null)
-  const [createServiceId, setCreateServiceId] = useState<number>(0)
+  const [createServiceIds, setCreateServiceIds] = useState<number[]>([])
+  const [clientQuery, setClientQuery] = useState('')
+  const [clientResults, setClientResults] = useState<CrmClientSearchItem[]>([])
+  const [selectedCrmClient, setSelectedCrmClient] = useState<CrmClientSearchItem | null>(null)
   const [createName, setCreateName] = useState('')
   const [createPhone, setCreatePhone] = useState('')
   const [createTelegram, setCreateTelegram] = useState('')
@@ -332,15 +430,66 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   // Visit details modal state
   const [selectedAppt, setSelectedAppt] = useState<ScheduleAppointment | null>(null)
   const [editNotes, setEditNotes] = useState('')
+  const [editClientNotes, setEditClientNotes] = useState('')
   const [rescheduleBarberId, setRescheduleBarberId] = useState<number>(0)
   const [rescheduleTime, setRescheduleTime] = useState('10:00')
 
-  const apiMode = viewMode === 'week' ? 'week' : 'day'
-  const requestKey = `${apiMode}:${date}:${weekBarberId ?? 'auto'}:${refreshTick}`
+  // Live CRM client search inside Quick Create modal
+  useEffect(() => {
+    if (!createModal || createModal.tab !== 'appointment') return
+    const q = clientQuery.trim()
+    if (q.length < 2) return
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      fetch(`/api/admin/clients?q=${encodeURIComponent(q)}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? (res.json() as Promise<{ clients: CrmClientSearchItem[] }>) : null))
+        .then((json) => {
+          if (!controller.signal.aborted && json) {
+            setClientResults(json.clients ?? [])
+          }
+        })
+        .catch(() => {})
+    }, 200)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [createModal, clientQuery])
+
+  const listRange = useMemo(() => {
+    if (listRangeMode === 'week') return getWeekBounds(date)
+    if (listRangeMode === 'month') return getMonthBounds(date)
+    if (listRangeMode === 'custom') return { from: customFrom, to: customTo }
+    return { from: date, to: date }
+  }, [listRangeMode, date, customFrom, customTo])
+
+  const apiMode =
+    viewMode === 'week'
+      ? 'week'
+      : viewMode === 'list' && listRangeMode !== 'day'
+        ? 'range'
+        : 'day'
+  const requestKey =
+    apiMode === 'range'
+      ? `range:${listRange.from}:${listRange.to}:${refreshTick}`
+      : `${apiMode}:${date}:${weekBarberId ?? 'auto'}:${refreshTick}`
 
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({ mode: apiMode, date })
+    const params =
+      apiMode === 'range'
+        ? new URLSearchParams({
+            mode: 'range',
+            date,
+            from: listRange.from,
+            to: listRange.to,
+          })
+        : new URLSearchParams({ mode: apiMode, date })
     if (apiMode === 'week' && weekBarberId) {
       params.set('barberId', String(weekBarberId))
     }
@@ -373,7 +522,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       })
 
     return () => controller.abort()
-  }, [apiMode, date, weekBarberId, requestKey])
+  }, [apiMode, date, listRange.from, listRange.to, weekBarberId, requestKey])
 
   const data = scheduleState.data
   const loading = scheduleState.key !== requestKey
@@ -382,6 +531,50 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const reloadSchedule = useCallback(() => {
     setRefreshTick((t) => t + 1)
   }, [])
+
+  // Pre-fill Create Appointment modal when navigated from Clients table (?clientId=...)
+  const queryClientId = searchParams.get('clientId')
+  useEffect(() => {
+    if (!queryClientId || !/^\d+$/.test(queryClientId)) return
+    if (!data || data.barbers.length === 0) return
+    if (handledClientIdRef.current === queryClientId) return
+
+    handledClientIdRef.current = queryClientId
+    const controller = new AbortController()
+
+    fetch(`/api/admin/clients?id=${queryClientId}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<{ client?: CrmClientSearchItem }>) : null))
+      .then((json) => {
+        if (controller.signal.aborted || !json?.client) return
+        const c = json.client
+        const targetBarberId =
+          (data.actor?.role === 'barber' ? data.actor.barberProfileId : null) ??
+          data.barbers[0].id
+        const firstSvc =
+          data.services.find((s) => s.barberIds.includes(targetBarberId)) ?? data.services[0]
+
+        setCreateServiceIds(firstSvc ? [firstSvc.id] : [])
+        setClientQuery('')
+        setClientResults([])
+        setSelectedCrmClient(c)
+        setCreateName(c.name)
+        setCreatePhone(c.phone)
+        setCreateTelegram('')
+        setCreateNotes('')
+        setCreateColor('default')
+        setBlockEndTime('13:00')
+        setBlockReason('Перерва')
+        setModalError(null)
+        setCreateModal({ barberId: targetBarberId, date, startTime: '12:00', tab: 'appointment' })
+        router.replace('/admin/schedule')
+      })
+      .catch(() => {})
+
+    return () => controller.abort()
+  }, [queryClientId, data, date, router])
 
   const slotHeightPx = granularity === 15 ? 34 : 58
   const totalSlots = (GRID_END_MINUTES - GRID_START_MINUTES) / granularity
@@ -406,6 +599,17 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       : null
 
   const formattedHeaderDate = useMemo(() => {
+    if (viewMode === 'list' && listRangeMode === 'month') {
+      const [y, m] = date.split('-').map(Number)
+      return new Intl.DateTimeFormat('uk-UA', {
+        timeZone: 'Europe/Kyiv',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date(Date.UTC(y, m - 1, 15, 12, 0, 0)))
+    }
+    if (viewMode === 'list' && (listRangeMode === 'week' || listRangeMode === 'custom')) {
+      return `${listRange.from.split('-').reverse().join('.')} – ${listRange.to.split('-').reverse().join('.')}`
+    }
     const [y, m, d] = date.split('-').map(Number)
     return new Intl.DateTimeFormat('uk-UA', {
       timeZone: 'Europe/Kyiv',
@@ -413,14 +617,40 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       day: 'numeric',
       month: 'long',
     }).format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)))
-  }, [date])
+  }, [date, viewMode, listRangeMode, listRange.from, listRange.to])
+
+  const stepPeriod = (dir: -1 | 1) => {
+    if (viewMode === 'week') {
+      setDate((d) => shiftDate(d, dir * 7))
+      return
+    }
+    if (viewMode === 'list') {
+      if (listRangeMode === 'week') {
+        setDate((d) => shiftDate(d, dir * 7))
+        return
+      }
+      if (listRangeMode === 'month') {
+        setDate((d) => `${shiftMonthStr(d.slice(0, 7), dir)}-01`)
+        return
+      }
+      if (listRangeMode === 'custom') {
+        const span = Math.max(1, getSpanDays(customFrom, customTo))
+        setCustomFrom((f) => shiftDate(f, dir * span))
+        setCustomTo((t) => shiftDate(t, dir * span))
+        setRangeHint(null)
+        return
+      }
+    }
+    setDate((d) => shiftDate(d, dir))
+  }
 
   const openCreateModal = (
     barberId: number,
     targetDate: string,
     startTime: string,
     prefill?: {
-      serviceId?: number
+      serviceIds?: number[]
+      clientId?: number | null
       clientName?: string
       clientPhone?: string
       clientTelegram?: string | null
@@ -430,7 +660,16 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   ) => {
     const firstSvc =
       data?.services.find((s) => s.barberIds.includes(barberId)) ?? data?.services[0]
-    setCreateServiceId(prefill?.serviceId || firstSvc?.id || 0)
+    setCreateServiceIds(
+      prefill?.serviceIds && prefill.serviceIds.length > 0
+        ? prefill.serviceIds
+        : firstSvc
+          ? [firstSvc.id]
+          : [],
+    )
+    setClientQuery('')
+    setClientResults([])
+    setSelectedCrmClient(null)
     setCreateName(prefill?.clientName ?? '')
     setCreatePhone(prefill?.clientPhone ?? '')
     setCreateTelegram(prefill?.clientTelegram ?? '')
@@ -446,6 +685,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const openApptModal = (appt: ScheduleAppointment) => {
     setSelectedAppt(appt)
     setEditNotes(appt.notes ?? '')
+    setEditClientNotes(appt.clientNotes ?? '')
     setRescheduleBarberId(appt.barberId)
     setRescheduleTime(appt.localStartTime)
     setModalError(null)
@@ -456,7 +696,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     const copy = selectedAppt
     setSelectedAppt(null)
     openCreateModal(copy.barberId, shiftDate(copy.localDate || date, 7), copy.localStartTime, {
-      serviceId: copy.serviceId,
+      serviceIds: copy.serviceIds.length > 0 ? copy.serviceIds : [copy.serviceId],
+      clientId: copy.clientId,
       clientName: copy.clientName,
       clientPhone: copy.clientPhone,
       clientTelegram: copy.clientTelegram,
@@ -468,6 +709,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!createModal) return
+    if (createModal.tab === 'appointment' && createServiceIds.length === 0) {
+      setModalError('Оберіть хоча б одну послугу.')
+      return
+    }
     setSaving(true)
     setModalError(null)
 
@@ -477,7 +722,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           ? {
               kind: 'appointment',
               barberId: createModal.barberId,
-              serviceId: createServiceId,
+              serviceIds: createServiceIds,
+              ...(selectedCrmClient ? { clientId: selectedCrmClient.id } : {}),
               date: createModal.date,
               startTime: createModal.startTime,
               clientName: createName,
@@ -622,7 +868,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           {!isCompact && <span>{STATUS_LABELS[appt.status]}</span>}
         </div>
         <div className={`${styles.apptBody} ${isCompact ? '' : styles.apptBodyStandard}`}>
-          <div className={styles.apptClient}>{appt.clientName}</div>
+          <div className={styles.apptClient} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{appt.clientName}</span>
+            {appt.isNewClient && <span className={styles.newBadge}>NEW</span>}
+          </div>
           {!isCompact && appt.canEdit && appt.clientPhone && (
             <div className={styles.apptService}>{appt.clientPhone}</div>
           )}
@@ -682,7 +931,14 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           <button
             type="button"
             className={`${styles.btn} ${isToday ? styles.btnPrimary : ''}`}
-            onClick={() => setDate(kyivNow.dateStr)}
+            onClick={() => {
+              setDate(kyivNow.dateStr)
+              if (viewMode === 'list' && listRangeMode === 'custom') {
+                setCustomFrom(kyivNow.dateStr)
+                setCustomTo(shiftDate(kyivNow.dateStr, 6))
+                setRangeHint(null)
+              }
+            }}
           >
             Сьогодні
           </button>
@@ -690,7 +946,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             type="button"
             className={styles.btn}
             aria-label="Попередній"
-            onClick={() => setDate((d) => shiftDate(d, viewMode === 'week' ? -7 : -1))}
+            onClick={() => stepPeriod(-1)}
           >
             ←
           </button>
@@ -834,7 +1090,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             type="button"
             className={styles.btn}
             aria-label="Наступний"
-            onClick={() => setDate((d) => shiftDate(d, viewMode === 'week' ? 7 : 1))}
+            onClick={() => stepPeriod(1)}
           >
             →
           </button>
@@ -842,6 +1098,9 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
 
         <div className={styles.controlsRight}>
+          <Link href="/admin/work-schedule" className={styles.btn}>
+            🕒 Графік роботи
+          </Link>
           <div className={styles.segmented} role="tablist" aria-label="Режим перегляду">
             {(
               [
@@ -989,9 +1248,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
       </div>
 
-      {/* Quick 7-Day Week Strip */}
-      {weekDays.length === 7 && (
-        <div className={styles.weekStrip}>
+      {/* Quick 7-Day Week Strip (hidden in Week mode and multi-day List mode) */}
+      {weekDays.length === 7 &&
+        (viewMode === 'day' || (viewMode === 'list' && listRangeMode === 'day')) && (
+          <div className={styles.weekStrip}>
           {weekDays.map((dayStr) => {
             const active = dayStr === date
             const today = dayStr === kyivNow.dateStr
@@ -1021,35 +1281,132 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
       ) : viewMode === 'list' ? (
         <div className={styles.listWrap}>
+          <div className={styles.listSubBar}>
+            <div className={styles.segmented} role="tablist" aria-label="Період переліку">
+              {(
+                [
+                  { key: 'day', label: 'День' },
+                  { key: 'week', label: 'Тиждень' },
+                  { key: 'month', label: 'Місяць' },
+                  { key: 'custom', label: 'Період' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={listRangeMode === item.key}
+                  className={`${styles.segBtn} ${listRangeMode === item.key ? styles.segBtnActive : ''}`}
+                  onClick={() => {
+                    setListRangeMode(item.key)
+                    setRangeHint(null)
+                    if (item.key === 'custom') {
+                      setCustomFrom(date)
+                      setCustomTo(shiftDate(date, 6))
+                    }
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {listRangeMode === 'custom' && (
+              <div className={styles.listCustomInputs}>
+                <label>
+                  З{' '}
+                  <input
+                    type="date"
+                    className={styles.dateInput}
+                    value={customFrom}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value
+                      if (!nextFrom) return
+                      setCustomFrom(nextFrom)
+                      if (nextFrom > customTo) {
+                        setCustomTo(nextFrom)
+                        setRangeHint(null)
+                      } else if (getSpanDays(nextFrom, customTo) > 31) {
+                        setCustomTo(shiftDate(nextFrom, 30))
+                        setRangeHint('Максимум 31 день — гортайте стрілками ← →')
+                      } else {
+                        setRangeHint(null)
+                      }
+                    }}
+                  />
+                </label>
+                <label>
+                  По{' '}
+                  <input
+                    type="date"
+                    className={styles.dateInput}
+                    value={customTo}
+                    onChange={(e) => {
+                      const nextTo = e.target.value
+                      if (!nextTo) return
+                      if (nextTo < customFrom) {
+                        setCustomFrom(nextTo)
+                        setCustomTo(nextTo)
+                        setRangeHint(null)
+                      } else if (getSpanDays(customFrom, nextTo) > 31) {
+                        setCustomTo(shiftDate(customFrom, 30))
+                        setRangeHint('Максимум 31 день — гортайте стрілками ← →')
+                      } else {
+                        setCustomTo(nextTo)
+                        setRangeHint(null)
+                      }
+                    }}
+                  />
+                </label>
+                {rangeHint && <span className={styles.rangeHint}>{rangeHint}</span>}
+              </div>
+            )}
+          </div>
+
           {(() => {
-            const dayAppts = (data?.appointments ?? []).filter(
-              (a) => a.localDate === date && (showCancelled || a.status !== 'cancelled'),
+            const isMultiDay = listRangeMode !== 'day'
+            const filteredAppts = (data?.appointments ?? []).filter((a) =>
+              isMultiDay
+                ? a.localDate >= listRange.from &&
+                  a.localDate <= listRange.to &&
+                  (showCancelled || a.status !== 'cancelled')
+                : a.localDate === date && (showCancelled || a.status !== 'cancelled'),
             )
-            const dayBlocks = (data?.blockedSlots ?? []).filter((b) => b.localDate === date)
+            const filteredBlocks = (data?.blockedSlots ?? []).filter((b) =>
+              isMultiDay
+                ? b.localDate >= listRange.from && b.localDate <= listRange.to
+                : b.localDate === date,
+            )
             const barberMap = new Map(allBarbers.map((b) => [b.id, b.name]))
 
             type ListEntry =
-              | { kind: 'appt'; startMs: number; item: ScheduleAppointment }
-              | { kind: 'blk'; startMs: number; item: ScheduleBlockedSlot }
+              | { kind: 'appt'; localDate: string; startMs: number; item: ScheduleAppointment }
+              | { kind: 'blk'; localDate: string; startMs: number; item: ScheduleBlockedSlot }
 
             const merged: ListEntry[] = [
-              ...dayAppts.map((item) => ({
+              ...filteredAppts.map((item) => ({
                 kind: 'appt' as const,
+                localDate: item.localDate,
                 startMs: new Date(item.startTime).getTime(),
                 item,
               })),
-              ...dayBlocks.map((item) => ({
+              ...filteredBlocks.map((item) => ({
                 kind: 'blk' as const,
+                localDate: item.localDate,
                 startMs: new Date(item.startTime).getTime(),
                 item,
               })),
             ].sort((a, b) => a.startMs - b.startMs)
 
             if (merged.length === 0) {
-              return <div className={styles.emptyState}>На обраний день записів немає.</div>
+              return (
+                <div className={styles.emptyState}>
+                  {isMultiDay ? 'За обраний період записів немає.' : 'На обраний день записів немає.'}
+                </div>
+              )
             }
 
-            return merged.map((entry) => {
+            const renderEntry = (entry: ListEntry) => {
               if (entry.kind === 'blk') {
                 const blk = entry.item
                 return (
@@ -1097,7 +1454,25 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                   <span className={styles.kpiPill}>{STATUS_LABELS[appt.status]}</span>
                 </button>
               )
-            })
+            }
+
+            if (!isMultiDay) {
+              return merged.map(renderEntry)
+            }
+
+            const groupedByDate = new Map<string, ListEntry[]>()
+            for (const entry of merged) {
+              const bucket = groupedByDate.get(entry.localDate)
+              if (bucket) bucket.push(entry)
+              else groupedByDate.set(entry.localDate, [entry])
+            }
+
+            return Array.from(groupedByDate.entries()).map(([dayKey, entries]) => (
+              <div key={dayKey} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div className={styles.listDateHeader}>{formatListDateHeading(dayKey)}</div>
+                {entries.map(renderEntry)}
+              </div>
+            ))
           })()}
         </div>
       ) : viewMode === 'week' ? (
@@ -1107,19 +1482,29 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               <div className={styles.timeCorner}>Час</div>
               {weekDays.map((dayStr) => {
                 const dow = getDayOfWeekFromDate(dayStr)
-                const wh = activeWeekBarber?.workingHours.find((w) => w.dayOfWeek === dow)
+                const wh =
+                  activeWeekBarber?.schedulesByDate?.[dayStr] ??
+                  activeWeekBarber?.workingHours.find((w) => w.dayOfWeek === dow)
                 const hoursText =
                   wh?.isWorking && wh.startTime && wh.endTime
                     ? `${wh.startTime}–${wh.endTime}`
-                    : 'Вихідний'
+                    : getOffDayLabel(wh as { dayType?: string } | undefined)
 
+                const isActiveDay = dayStr === date
                 return (
-                  <div key={dayStr} className={styles.barberHeader}>
+                  <button
+                    key={dayStr}
+                    type="button"
+                    onClick={() => setDate(dayStr)}
+                    className={`${styles.barberHeader} ${styles.weekDayHeaderBtn} ${
+                      isActiveDay ? styles.weekDayHeaderActive : ''
+                    }`}
+                  >
                     <div>
                       <div className={styles.barberName}>{formatWeekPill(dayStr)}</div>
                       <div className={styles.barberHours}>{hoursText}</div>
                     </div>
-                  </div>
+                  </button>
                 )
               })}
             </div>
@@ -1139,7 +1524,9 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
               {weekDays.map((dayStr) => {
                 const dow = getDayOfWeekFromDate(dayStr)
-                const wh = activeWeekBarber?.workingHours.find((w) => w.dayOfWeek === dow)
+                const wh =
+                  activeWeekBarber?.schedulesByDate?.[dayStr] ??
+                  activeWeekBarber?.workingHours.find((w) => w.dayOfWeek === dow)
                 const workStart =
                   wh?.isWorking && wh.startTime ? timeToMinutes(wh.startTime) : null
                 const workEnd = wh?.isWorking && wh.endTime ? timeToMinutes(wh.endTime) : null
@@ -1157,7 +1544,12 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                 )
 
                 return (
-                  <div key={dayStr} className={styles.barberColumn}>
+                  <div
+                    key={dayStr}
+                    className={`${styles.barberColumn} ${
+                      dayStr === date ? styles.weekColumnActive : ''
+                    }`}
+                  >
                     {timeSlots.map((slot) => {
                       const isOff =
                         workStart === null ||
@@ -1206,11 +1598,13 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             <div className={styles.headerRow} style={dayColumnsStyle}>
               <div className={styles.timeCorner}>Час</div>
               {visibleBarbers.map((barber) => {
-                const wh = barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
+                const wh =
+                  barber.schedulesByDate?.[date] ??
+                  barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
                 const hoursText =
                   wh?.isWorking && wh.startTime && wh.endTime
                     ? `${wh.startTime}–${wh.endTime}`
-                    : 'Вихідний'
+                    : getOffDayLabel(wh as { dayType?: string } | undefined)
 
                 return (
                   <div key={barber.id} className={styles.barberHeader}>
@@ -1246,7 +1640,9 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
               {visibleBarbers.map((barber) => {
                 const canEditColumn = !isBarberRole || barber.id === myBarberId
-                const wh = barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
+                const wh =
+                  barber.schedulesByDate?.[date] ??
+                  barber.workingHours.find((w) => w.dayOfWeek === data?.dayOfWeek)
                 const workStart =
                   wh?.isWorking && wh.startTime ? timeToMinutes(wh.startTime) : null
                 const workEnd = wh?.isWorking && wh.endTime ? timeToMinutes(wh.endTime) : null
@@ -1391,18 +1787,118 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               {createModal.tab === 'appointment' ? (
                 <>
                   <div className={styles.field}>
-                    <label className={styles.label}>Послуга</label>
-                    <select
-                      className={styles.select}
-                      value={createServiceId}
-                      onChange={(e) => setCreateServiceId(Number(e.target.value))}
-                    >
-                      {(data?.services ?? []).map((svc) => (
-                        <option key={svc.id} value={svc.id}>
-                          {svc.title} ({svc.durationMinutes} хв · {svc.price} ₴)
-                        </option>
-                      ))}
-                    </select>
+                    <label className={styles.label}>Пошук клієнта (CRM)</label>
+                    <input
+                      className={styles.input}
+                      value={clientQuery}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setClientQuery(val)
+                        if (val.trim().length < 2) setClientResults([])
+                      }}
+                      placeholder="Імʼя або телефон..."
+                    />
+                    {clientResults.length > 0 && (
+                      <div className={styles.clientDropdown}>
+                        {clientResults.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={styles.clientOption}
+                            onClick={() => {
+                              setSelectedCrmClient(c)
+                              setCreateName(c.name)
+                              setCreatePhone(c.phone)
+                              setClientQuery('')
+                              setClientResults([])
+                            }}
+                          >
+                            <span>
+                              <strong>{c.name}</strong> · {c.phone}
+                            </span>
+                            <span style={{ opacity: 0.75 }}>
+                              Візитів: {c.visitsCount}
+                              {c.noShowCount > 0 ? ` · ⚠️ ${c.noShowCount}` : ''}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {selectedCrmClient && (
+                      <div style={{ marginTop: '6px', fontSize: '12px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                        <span className={styles.kpiPill}>Візитів: {selectedCrmClient.visitsCount}</span>
+                        {selectedCrmClient.noShowCount > 0 && (
+                          <span className={styles.warnBadge}>
+                            ⚠️ Неявок: {selectedCrmClient.noShowCount}
+                          </span>
+                        )}
+                        {selectedCrmClient.notes && (
+                          <span style={{ opacity: 0.85 }}>📝 {selectedCrmClient.notes}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={styles.field}>
+                    <label className={styles.label}>Послуги</label>
+                    <div className={styles.serviceChips}>
+                      {(data?.services ?? [])
+                        .filter((svc) => svc.barberIds.includes(createModal.barberId))
+                        .map((svc) => {
+                          const active = createServiceIds.includes(svc.id)
+                          return (
+                            <button
+                              key={svc.id}
+                              type="button"
+                              onClick={() =>
+                                setCreateServiceIds((prev) =>
+                                  prev.includes(svc.id)
+                                    ? prev.filter((id) => id !== svc.id)
+                                    : [...prev, svc.id],
+                                )
+                              }
+                              className={`${styles.serviceChip} ${
+                                active ? styles.serviceChipActive : ''
+                              }`}
+                            >
+                              {svc.title} ({svc.durationMinutes} хв)
+                            </button>
+                          )
+                        })}
+                    </div>
+                    {(() => {
+                      const chosen = (data?.services ?? []).filter((s) =>
+                        createServiceIds.includes(s.id),
+                      )
+                      const modalBarber = allBarbers.find((b) => b.id === createModal.barberId)
+                      const totals = resolveServicesTotals(
+                        chosen.map((s) => ({
+                          durationMinutes: s.durationMinutes,
+                          price: s.price,
+                          gradeOverrides: (s.gradeOverrides ?? []).map((o) => ({
+                            grade: o.gradeId,
+                            price: o.price,
+                            durationMinutes: o.durationMinutes ?? null,
+                          })),
+                          barberOverrides: s.barberOverrides.map((o) => ({
+                            barber: o.barberId,
+                            price: o.price,
+                            durationMinutes: o.durationMinutes ?? null,
+                          })),
+                        })),
+                        modalBarber
+                          ? {
+                              id: modalBarber.id,
+                              grade: modalBarber.grade ?? modalBarber.gradeId ?? null,
+                            }
+                          : null,
+                      )
+                      return (
+                        <div style={{ marginTop: '6px', fontSize: '12px', color: '#C8A26A', fontWeight: 600 }}>
+                          Разом: {totals.totalDuration} хв · {totals.totalPrice} ₴
+                        </div>
+                      )
+                    })()}
                   </div>
                   <div className={styles.field}>
                     <label className={styles.label}>Ім&apos;я клієнта *</label>
@@ -1410,7 +1906,10 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                       className={styles.input}
                       required
                       value={createName}
-                      onChange={(e) => setCreateName(e.target.value)}
+                      onChange={(e) => {
+                        setCreateName(e.target.value)
+                        setSelectedCrmClient(null)
+                      }}
                       placeholder="Олександр"
                     />
                   </div>
@@ -1420,12 +1919,15 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                       className={styles.input}
                       required
                       value={createPhone}
-                      onChange={(e) => setCreatePhone(e.target.value)}
+                      onChange={(e) => {
+                        setCreatePhone(e.target.value)
+                        setSelectedCrmClient(null)
+                      }}
                       placeholder="+380 67 123 45 67"
                     />
                   </div>
                   <div className={styles.field}>
-                    <label className={styles.label}>Нотатка</label>
+                    <label className={styles.label}>Нотатка до візиту</label>
                     <textarea
                       className={styles.textarea}
                       rows={2}
@@ -1533,9 +2035,22 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               </div>
             )}
 
-            <p style={{ margin: '0 0 6px', fontSize: '15px', fontWeight: 700 }}>
-              {selectedAppt.clientName}
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+              <p style={{ margin: 0, fontSize: '15px', fontWeight: 700 }}>
+                {selectedAppt.clientName}
+              </p>
+              {selectedAppt.isNewClient && <span className={styles.newBadge}>NEW</span>}
+              {selectedAppt.clientNoShowCount > 0 && (
+                <span className={styles.warnBadge}>
+                  ⚠️ Неявок: {selectedAppt.clientNoShowCount}
+                </span>
+              )}
+              {selectedAppt.clientVisitsCount > 0 && (
+                <span style={{ fontSize: '12px', opacity: 0.75 }}>
+                  Візитів: {selectedAppt.clientVisitsCount}
+                </span>
+              )}
+            </div>
             {selectedAppt.canEdit && selectedAppt.clientPhone && (
               <p style={{ margin: '0 0 6px', fontSize: '13px' }}>
                 📞{' '}
@@ -1578,7 +2093,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                 </div>
 
                 <div className={styles.field}>
-                  <label className={styles.label}>Нотатка</label>
+                  <label className={styles.label}>Нотатка до візиту</label>
                   <textarea
                     className={styles.textarea}
                     rows={2}
@@ -1599,6 +2114,43 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                     </button>
                   </div>
                 </div>
+
+                {selectedAppt.clientId && (
+                  <div className={styles.field}>
+                    <label className={styles.label}>Нотатки про клієнта (CRM)</label>
+                    <textarea
+                      className={styles.textarea}
+                      rows={2}
+                      value={editClientNotes}
+                      onChange={(e) => setEditClientNotes(e.target.value)}
+                      placeholder="Улюблена стрижка, побажання..."
+                    />
+                    <button
+                      type="button"
+                      disabled={saving}
+                      className={styles.btn}
+                      style={{ marginTop: '6px' }}
+                      onClick={async () => {
+                        setSaving(true)
+                        try {
+                          await fetch('/api/admin/clients', {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              clientId: selectedAppt.clientId,
+                              notes: editClientNotes,
+                            }),
+                          })
+                          reloadSchedule()
+                        } finally {
+                          setSaving(false)
+                        }
+                      }}
+                    >
+                      Зберегти профіль клієнта
+                    </button>
+                  </div>
+                )}
 
                 <div
                   style={{

@@ -8,12 +8,15 @@ import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
 import { Appointments } from './collections/Appointments'
+import { BarberGrades } from './collections/BarberGrades'
 import { Barbers } from './collections/Barbers'
 import { BlockedSlots } from './collections/BlockedSlots'
+import { Clients } from './collections/Clients'
 import { Media } from './collections/Media'
 import { Products } from './collections/Products'
 import { Services } from './collections/Services'
 import { Users } from './collections/Users'
+import { WorkSchedules } from './collections/WorkSchedules'
 import { SiteSettings } from './globals/SiteSettings'
 
 const filename = fileURLToPath(import.meta.url)
@@ -27,9 +30,12 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
     meta: {
-      title: 'Baloo Barbers',
+      title: 'Панель керування',
       titleSuffix: ' — Baloo Barbers',
       icons: [{ rel: 'icon', type: 'image/svg+xml', url: '/icon.svg' }],
+    },
+    avatar: {
+      Component: '/components/admin/AdminAvatar#AdminAvatar',
     },
     components: {
       graphics: {
@@ -42,6 +48,16 @@ export default buildConfig({
         schedule: {
           Component: '/components/admin/ScheduleView#ScheduleView',
           path: '/schedule',
+          meta: {
+            title: 'Журнал записів',
+          },
+        },
+        workSchedule: {
+          Component: '/components/admin/WorkScheduleView#WorkScheduleView',
+          path: '/work-schedule',
+          meta: {
+            title: 'Графік роботи',
+          },
         },
       },
     },
@@ -57,7 +73,18 @@ export default buildConfig({
       },
     },
   },
-  collections: [Barbers, Services, Appointments, BlockedSlots, Products, Media, Users],
+  collections: [
+    Barbers,
+    BarberGrades,
+    Services,
+    Appointments,
+    Clients,
+    BlockedSlots,
+    WorkSchedules,
+    Products,
+    Media,
+    Users,
+  ],
   globals: [SiteSettings],
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',

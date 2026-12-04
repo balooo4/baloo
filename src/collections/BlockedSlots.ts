@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { adminOnly, hideFromBarber } from '../access'
+import { adminOnly } from '../access'
 import { timeRangeFields } from '../fields/timeRange'
 
 export const BlockedSlots: CollectionConfig = {
@@ -12,8 +12,8 @@ export const BlockedSlots: CollectionConfig = {
   admin: {
     useAsTitle: 'reason',
     defaultColumns: ['barber', 'startTime', 'endTime', 'reason'],
-    group: { uk: 'Записи', en: 'Bookings' },
-    hidden: hideFromBarber,
+    group: { uk: 'Клієнти та записи', en: 'CRM & Bookings' },
+    hidden: true,
     description: {
       uk: 'Перерви, відпустки, лікарняні — час, коли барбер недоступний для запису.',
       en: 'Breaks, vacations, sick days — time when a barber cannot be booked.',

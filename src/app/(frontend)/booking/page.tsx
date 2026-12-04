@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { BookingFlow, type BookingBarberOption, type BookingServiceOption } from '@/components/BookingFlow'
 import { getKyivDateString, SHOP_TIMEZONE } from '@/lib/availability'
 import { extractRelationshipId } from '@/lib/booking'
+import { resolveBarberGradeInfo } from '@/lib/pricing'
 import {
   getActiveBarbers,
   getActiveServices,
@@ -72,6 +73,16 @@ export default async function BookingPage({
     title: s.title,
     durationMinutes: s.durationMinutes,
     price: s.price,
+    gradeOverrides: (s.gradeOverrides ?? []).map((row) => ({
+      gradeId: extractRelationshipId(row.grade),
+      price: row.price ?? null,
+      durationMinutes: row.durationMinutes ?? null,
+    })),
+    barberOverrides: (s.barberOverrides ?? []).map((row) => ({
+      barberId: extractRelationshipId(row.barber),
+      price: row.price ?? null,
+      durationMinutes: row.durationMinutes ?? null,
+    })),
     barberIds: (s.barbers ?? [])
       .map((b) => extractRelationshipId(b))
       .filter((id): id is number => id !== null),
@@ -80,9 +91,12 @@ export default async function BookingPage({
   const barberOptions: BookingBarberOption[] = barbers.map((b) => ({
     id: b.id,
     name: b.name,
+    grade: resolveBarberGradeInfo(b.grade as number | { id: number; name: string } | null),
     bio: b.bio ?? null,
     photoUrl: getMediaUrl(b.photo),
   }))
+
+  const botUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim() || null
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16">
@@ -123,6 +137,7 @@ export default async function BookingPage({
           barbers={barberOptions}
           initialBarberId={initialBarberId}
           dateOptions={buildKyivDateOptions(15)}
+          botUsername={botUsername}
         />
       )}
     </div>

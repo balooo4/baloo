@@ -13,7 +13,7 @@ export const Services: CollectionConfig = {
   },
   admin: {
     useAsTitle: 'title',
-    defaultColumns: ['title', 'durationMinutes', 'price', 'seniorPrice', 'topPrice', 'isActive'],
+    defaultColumns: ['title', 'durationMinutes', 'price', 'isActive'],
     group: { uk: 'Барбершоп', en: 'Barbershop' },
     hidden: hideFromBarber,
   },
@@ -37,7 +37,7 @@ export const Services: CollectionConfig = {
         {
           name: 'durationMinutes',
           type: 'number',
-          label: { uk: 'Тривалість (хв)', en: 'Duration (min)' },
+          label: { uk: 'Базова тривалість, хв', en: 'Base duration, min' },
           required: true,
           defaultValue: 60,
           validate: (value: unknown) =>
@@ -54,7 +54,7 @@ export const Services: CollectionConfig = {
         {
           name: 'price',
           type: 'number',
-          label: { uk: 'Базова ціна (Барбер), ₴', en: 'Base price (Barber), UAH' },
+          label: { uk: 'Базова ціна, ₴', en: 'Base price, UAH' },
           required: true,
           min: 0,
           admin: { width: '50%' },
@@ -62,40 +62,47 @@ export const Services: CollectionConfig = {
       ],
     },
     {
-      type: 'row',
+      name: 'gradeOverrides',
+      type: 'array',
+      label: { uk: 'Ціни та тривалість за грейдами', en: 'Grade price & duration overrides' },
+      labels: {
+        singular: { uk: 'Грейд', en: 'Grade' },
+        plural: { uk: 'Грейди', en: 'Grades' },
+      },
       fields: [
         {
-          name: 'seniorPrice',
-          type: 'number',
-          label: { uk: 'Ціна: Старший барбер, ₴', en: 'Senior barber price, UAH' },
-          min: 0,
-          admin: {
-            width: '50%',
-            description: {
-              uk: 'Необовʼязково — якщо порожньо, використовується базова ціна.',
-              en: 'Optional — falls back to base price when empty.',
+          type: 'row',
+          fields: [
+            {
+              name: 'grade',
+              type: 'relationship',
+              relationTo: 'barber-grades',
+              label: { uk: 'Грейд', en: 'Grade' },
+              required: true,
+              admin: { width: '34%' },
             },
-          },
-        },
-        {
-          name: 'topPrice',
-          type: 'number',
-          label: { uk: 'Ціна: Топ-барбер, ₴', en: 'Top barber price, UAH' },
-          min: 0,
-          admin: {
-            width: '50%',
-            description: {
-              uk: 'Необовʼязково — якщо порожньо, використовується базова ціна.',
-              en: 'Optional — falls back to base price when empty.',
+            {
+              name: 'price',
+              type: 'number',
+              label: { uk: 'Ціна, ₴', en: 'Price, UAH' },
+              min: 0,
+              admin: { width: '33%' },
             },
-          },
+            {
+              name: 'durationMinutes',
+              type: 'number',
+              label: { uk: 'Тривалість, хв', en: 'Duration, min' },
+              min: 15,
+              admin: { width: '33%', step: 15 },
+            },
+          ],
         },
       ],
     },
     {
       name: 'barberOverrides',
       type: 'array',
-      label: { uk: 'Індивідуальні ціни для барберів', en: 'Individual barber price overrides' },
+      label: { uk: 'Індивідуальні умови для барберів', en: 'Individual barber overrides' },
       labels: {
         singular: { uk: 'Виняток', en: 'Override' },
         plural: { uk: 'Винятки', en: 'Overrides' },
@@ -110,15 +117,21 @@ export const Services: CollectionConfig = {
               relationTo: 'barbers',
               label: { uk: 'Барбер', en: 'Barber' },
               required: true,
-              admin: { width: '50%' },
+              admin: { width: '34%' },
             },
             {
               name: 'price',
               type: 'number',
               label: { uk: 'Ціна (₴)', en: 'Price (UAH)' },
-              required: true,
               min: 0,
-              admin: { width: '50%' },
+              admin: { width: '33%' },
+            },
+            {
+              name: 'durationMinutes',
+              type: 'number',
+              label: { uk: 'Тривалість (хв)', en: 'Duration (min)' },
+              min: 15,
+              admin: { width: '33%', step: 15 },
             },
           ],
         },

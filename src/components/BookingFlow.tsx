@@ -3,17 +3,37 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import {
+  formatServicesDurationRange,
+  formatServicesPriceRange,
+  resolveServicePrice,
+  resolveServicesTotals,
+  type PricedGrade,
+  type PricedService,
+} from '@/lib/pricing'
+
 export type BookingServiceOption = {
   id: number
   title: string
   durationMinutes: number
   price: number
+  gradeOverrides: Array<{
+    gradeId: number | null
+    price: number | null
+    durationMinutes?: number | null
+  }>
+  barberOverrides: Array<{
+    barberId: number | null
+    price: number | null
+    durationMinutes?: number | null
+  }>
   barberIds: number[]
 }
 
 export type BookingBarberOption = {
   id: number
   name: string
+  grade: PricedGrade | null
   bio: string | null
   photoUrl: string | null
 }
@@ -49,10 +69,29 @@ type BookingFlowProps = {
     dayLabel: string
     isToday: boolean
   }>
+  botUsername: string | null
 }
 
 function formatPrice(price: number): string {
   return `${new Intl.NumberFormat('uk-UA').format(price)} грн`
+}
+
+function toPricedService(s: BookingServiceOption): PricedService {
+  return {
+    durationMinutes: s.durationMinutes,
+    price: s.price,
+    barberIds: s.barberIds,
+    gradeOverrides: s.gradeOverrides.map((o) => ({
+      grade: o.gradeId,
+      price: o.price,
+      durationMinutes: o.durationMinutes ?? null,
+    })),
+    barberOverrides: s.barberOverrides.map((o) => ({
+      barber: o.barberId,
+      price: o.price,
+      durationMinutes: o.durationMinutes ?? null,
+    })),
+  }
 }
 
 export function BookingFlow({
@@ -60,20 +99,27 @@ export function BookingFlow({
   barbers,
   initialBarberId,
   dateOptions,
+  botUsername,
 }: BookingFlowProps) {
-  const [selectedServiceId, setSelectedServiceId] = useState<number | null>(() => {
-    if (initialBarberId !== null) {
-      const match = services.find((s) => s.barberIds.includes(initialBarberId))
-      if (match) return match.id
-    }
-    return services[0]?.id ?? null
-  })
+  const validInitialBarber =
+    initialBarberId !== null && barbers.some((b) => b.id === initialBarberId)
+      ? initialBarberId
+      : null
 
-  const [selectedBarberId, setSelectedBarberId] = useState<number | 'any'>(() => {
-    if (initialBarberId !== null && barbers.some((b) => b.id === initialBarberId)) {
-      return initialBarberId
+  const [selectedBarberId, setSelectedBarberId] = useState<number | 'any'>(
+    validInitialBarber ?? 'any',
+  )
+  const [barberStepCollapsed, setBarberStepCollapsed] = useState<boolean>(
+    validInitialBarber !== null,
+  )
+  const [gradeFilter, setGradeFilter] = useState<'all' | number>('all')
+
+  const [selectedServiceIds, setSelectedServiceIds] = useState<number[]>(() => {
+    if (validInitialBarber !== null) {
+      const match = services.find((s) => s.barberIds.includes(validInitialBarber))
+      if (match) return [match.id]
     }
-    return 'any'
+    return services[0] ? [services[0].id] : []
   })
 
   const [selectedDate, setSelectedDate] = useState<string>(dateOptions[0]?.date ?? '')
@@ -92,39 +138,92 @@ export function BookingFlow({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<ConfirmationState | null>(null)
 
-  const selectedService = useMemo(
-    () => services.find((s) => s.id === selectedServiceId) ?? null,
-    [services, selectedServiceId],
+  const selectedServices = useMemo(
+    () => services.filter((s) => selectedServiceIds.includes(s.id)),
+    [services, selectedServiceIds],
   )
 
   const eligibleBarbers = useMemo(() => {
-    if (!selectedService) return []
-    return barbers.filter((b) => selectedService.barberIds.includes(b.id))
-  }, [barbers, selectedService])
+    if (selectedServices.length === 0) return barbers
+    return barbers.filter((b) =>
+      selectedServices.every((s) => s.barberIds.includes(b.id)),
+    )
+  }, [barbers, selectedServices])
 
-  const handleSelectService = (serviceId: number) => {
-    setSelectedServiceId(serviceId)
-    setSelectedSlot(null)
-    const nextService = services.find((s) => s.id === serviceId)
-    if (
-      selectedBarberId !== 'any' &&
-      (!nextService || !nextService.barberIds.includes(selectedBarberId))
-    ) {
-      setSelectedBarberId('any')
+  const distinctGrades = useMemo(() => {
+    const map = new Map<number, PricedGrade>()
+    for (const b of eligibleBarbers) {
+      if (b.grade && !map.has(b.grade.id)) {
+        map.set(b.grade.id, b.grade)
+      }
     }
+    return Array.from(map.values()).sort((a, b) => (a.sortOrder ?? 10) - (b.sortOrder ?? 10))
+  }, [eligibleBarbers])
+
+  const filteredBarbers = useMemo(() => {
+    if (gradeFilter === 'all') return eligibleBarbers
+    return eligibleBarbers.filter((b) => b.grade?.id === gradeFilter)
+  }, [eligibleBarbers, gradeFilter])
+
+  const selectedBarberObj = useMemo(
+    () =>
+      selectedBarberId === 'any'
+        ? null
+        : barbers.find((b) => b.id === selectedBarberId) ?? null,
+    [barbers, selectedBarberId],
+  )
+
+  const totals = useMemo(() => {
+    const priced = selectedServices.map(toPricedService)
+    if (selectedBarberObj) {
+      const { totalDuration, totalPrice } = resolveServicesTotals(priced, selectedBarberObj)
+      return {
+        totalDuration,
+        durationLabel: `${totalDuration} хв`,
+        priceLabel: formatPrice(totalPrice),
+      }
+    }
+    const totalDuration = priced.reduce((sum, s) => sum + (s.durationMinutes ?? 0), 0)
+    return {
+      totalDuration,
+      durationLabel: formatServicesDurationRange(priced, eligibleBarbers),
+      priceLabel: formatServicesPriceRange(priced, eligibleBarbers),
+    }
+  }, [selectedServices, selectedBarberObj, eligibleBarbers])
+
+  const handleToggleService = (serviceId: number) => {
+    setSelectedSlot(null)
+    setSelectedServiceIds((prev) => {
+      const next = prev.includes(serviceId)
+        ? prev.length > 1
+          ? prev.filter((id) => id !== serviceId)
+          : prev
+        : [...prev, serviceId]
+
+      if (selectedBarberId !== 'any') {
+        const nextSvcs = services.filter((s) => next.includes(s.id))
+        const stillEligible = nextSvcs.every((s) => s.barberIds.includes(selectedBarberId))
+        if (!stillEligible) {
+          setSelectedBarberId('any')
+          setBarberStepCollapsed(false)
+        }
+      }
+      return next
+    })
   }
 
+  const serviceIdsParam = selectedServiceIds.join(',')
   const requestKey =
-    selectedServiceId && selectedDate && !confirmation
-      ? `${selectedServiceId}:${selectedDate}:${selectedBarberId}:${refreshTick}`
+    selectedServiceIds.length > 0 && selectedDate && !confirmation
+      ? `${serviceIdsParam}:${selectedDate}:${selectedBarberId}:${refreshTick}`
       : null
 
   useEffect(() => {
-    if (!requestKey || !selectedServiceId || !selectedDate) return
+    if (!requestKey || selectedServiceIds.length === 0 || !selectedDate) return
     const controller = new AbortController()
 
     const params = new URLSearchParams({
-      serviceId: String(selectedServiceId),
+      serviceIds: serviceIdsParam,
       date: selectedDate,
       barberId: String(selectedBarberId),
     })
@@ -157,11 +256,33 @@ export function BookingFlow({
       })
 
     return () => controller.abort()
-  }, [requestKey, selectedServiceId, selectedDate, selectedBarberId])
+  }, [requestKey, serviceIdsParam, selectedServiceIds.length, selectedDate, selectedBarberId])
 
   const slotsLoading = Boolean(requestKey && availabilityState.key !== requestKey)
-  const slots = availabilityState.key === requestKey ? availabilityState.slots : []
+  const slots = useMemo(
+    () => (availabilityState.key === requestKey ? availabilityState.slots : []),
+    [availabilityState.key, availabilityState.slots, requestKey],
+  )
   const slotsError = availabilityState.key === requestKey ? availabilityState.error : null
+
+  const groupedSlots = useMemo(() => {
+    const morning: AvailabilitySlot[] = []
+    const afternoon: AvailabilitySlot[] = []
+    const evening: AvailabilitySlot[] = []
+
+    for (const slot of slots) {
+      const hour = Number(slot.localStartTime.split(':')[0])
+      if (hour < 12) morning.push(slot)
+      else if (hour < 17) afternoon.push(slot)
+      else evening.push(slot)
+    }
+
+    return [
+      { key: 'morning', label: 'Ранок', items: morning },
+      { key: 'afternoon', label: 'День', items: afternoon },
+      { key: 'evening', label: 'Вечір', items: evening },
+    ].filter((g) => g.items.length > 0)
+  }, [slots])
 
   const refreshAvailability = useCallback(() => {
     setSelectedSlot(null)
@@ -170,7 +291,7 @@ export function BookingFlow({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!selectedService || !selectedSlot) return
+    if (selectedServices.length === 0 || !selectedSlot) return
 
     setSubmitting(true)
     setSubmitError(null)
@@ -180,7 +301,7 @@ export function BookingFlow({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          serviceId: selectedService.id,
+          serviceIds: selectedServiceIds,
           barberId: selectedBarberId,
           startTime: selectedSlot.startTime,
           clientName: clientName.trim(),
@@ -194,6 +315,7 @@ export function BookingFlow({
         appointment?: {
           id: number
           status: string
+          price: number
           startTime: string
           endTime: string
           service: { title: string; durationMinutes: number; price: number }
@@ -220,7 +342,7 @@ export function BookingFlow({
         endTime: data.appointment.endTime,
         serviceTitle: data.appointment.service.title,
         serviceDuration: data.appointment.service.durationMinutes,
-        servicePrice: data.appointment.service.price,
+        servicePrice: data.appointment.price ?? data.appointment.service.price,
         barberName: data.appointment.barber.name,
         dateLabel: dateOption ? `${dateOption.dayLabel} (${dateOption.weekdayShort})` : selectedDate,
         localTime: selectedSlot.localStartTime,
@@ -247,6 +369,10 @@ export function BookingFlow({
   }
 
   if (confirmation) {
+    const deepLinkUrl = botUsername
+      ? `https://t.me/${botUsername.replace(/^@/, '')}?start=appt_${confirmation.id}`
+      : null
+
     return (
       <div className="rounded-sm border border-[#C8A26A]/50 bg-[#141418] p-6 sm:p-10">
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#C8A26A]">
@@ -262,7 +388,7 @@ export function BookingFlow({
 
         <dl className="mt-8 grid gap-4 border-y border-white/10 py-6 sm:grid-cols-2">
           <div>
-            <dt className="text-xs uppercase tracking-wider text-zinc-500">Послуга</dt>
+            <dt className="text-xs uppercase tracking-wider text-zinc-500">Послуги</dt>
             <dd className="mt-1 text-base font-semibold text-[#F5F5F7]">
               {confirmation.serviceTitle} ({confirmation.serviceDuration} хв ·{' '}
               {formatPrice(confirmation.servicePrice)})
@@ -289,6 +415,16 @@ export function BookingFlow({
         </dl>
 
         <div className="mt-8 flex flex-wrap gap-4">
+          {deepLinkUrl && (
+            <a
+              href={deepLinkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-sm bg-[#2AABEE] px-6 py-3 text-xs font-semibold uppercase tracking-wider text-white transition-opacity hover:opacity-90"
+            >
+              ✈️ Отримати нагадування в Telegram
+            </a>
+          )}
           <button
             type="button"
             onClick={resetBooking}
@@ -308,94 +444,193 @@ export function BookingFlow({
   }
 
   return (
-    <div className="space-y-10">
-      {/* Step 1: Service */}
+    <div className="space-y-8">
+      {/* Pre-selected Barber Banner (when opened via /booking?barberId=...) */}
+      {barberStepCollapsed && selectedBarberObj && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-[#C8A26A]/50 bg-[#141418] px-6 py-4">
+          <div>
+            <p className="text-xs uppercase tracking-wider text-zinc-400">Обраний майстер</p>
+            <p className="mt-0.5 text-base font-bold text-[#F5F5F7]">
+              {selectedBarberObj.name}{' '}
+              {selectedBarberObj.grade && (
+                <span className="text-xs font-medium text-[#C8A26A]">
+                  ({selectedBarberObj.grade.name})
+                </span>
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBarberStepCollapsed(false)}
+            className="text-xs font-semibold uppercase tracking-wider text-[#C8A26A] hover:text-[#D8B580]"
+          >
+            Змінити майстра
+          </button>
+        </div>
+      )}
+
+      {/* Step 1: Multi-Service Selection */}
       <section className="rounded-sm border border-white/10 bg-[#141418] p-6">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-[#C8A26A]">
-          Крок 1 · Оберіть послугу
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-[#C8A26A]">
+            Крок 1 · Оберіть послуги (можна декілька)
+          </h2>
+          <span className="text-xs font-semibold text-[#F5F5F7]">
+            Разом: {totals.durationLabel} ·{' '}
+            <span className="text-[#C8A26A]">{totals.priceLabel}</span>
+          </span>
+        </div>
+
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {services.map((service) => {
-            const active = service.id === selectedServiceId
+            const active = selectedServiceIds.includes(service.id)
+            const priced = toPricedService(service)
+            const priceText = selectedBarberObj
+              ? formatPrice(resolveServicePrice(priced, selectedBarberObj))
+              : formatServicesPriceRange([priced], eligibleBarbers)
+
             return (
               <button
                 key={service.id}
                 type="button"
-                onClick={() => handleSelectService(service.id)}
+                onClick={() => handleToggleService(service.id)}
                 className={`flex items-center justify-between gap-4 rounded-sm border p-4 text-left transition-colors ${
                   active
                     ? 'border-[#C8A26A] bg-[#1B1B21]'
                     : 'border-white/10 bg-[#0B0B0D] hover:border-white/25'
                 }`}
               >
-                <div>
-                  <p className="font-semibold text-[#F5F5F7]">{service.title}</p>
-                  <p className="mt-1 text-xs text-zinc-400">{service.durationMinutes} хв</p>
+                <div className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-xs border text-[11px] font-bold ${
+                      active
+                        ? 'border-[#C8A26A] bg-[#C8A26A] text-[#0B0B0D]'
+                        : 'border-white/25 text-transparent'
+                    }`}
+                  >
+                    ✓
+                  </span>
+                  <div>
+                    <p className="font-semibold text-[#F5F5F7]">{service.title}</p>
+                    <p className="mt-1 text-xs text-zinc-400">{service.durationMinutes} хв</p>
+                  </div>
                 </div>
-                <span className="shrink-0 font-bold text-[#C8A26A]">
-                  {formatPrice(service.price)}
-                </span>
+                <span className="shrink-0 font-bold text-[#C8A26A]">{priceText}</span>
               </button>
             )
           })}
         </div>
       </section>
 
-      {/* Step 2: Barber */}
-      <section className="rounded-sm border border-white/10 bg-[#141418] p-6">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-[#C8A26A]">
-          Крок 2 · Оберіть майстра
-        </h2>
-        {eligibleBarbers.length === 0 ? (
-          <p className="mt-4 text-sm text-zinc-400">
-            Для цієї послуги поки немає доступних майстрів.
-          </p>
-        ) : (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedBarberId('any')
-                setSelectedSlot(null)
-              }}
-              className={`rounded-sm border p-4 text-left transition-colors ${
-                selectedBarberId === 'any'
-                  ? 'border-[#C8A26A] bg-[#1B1B21]'
-                  : 'border-white/10 bg-[#0B0B0D] hover:border-white/25'
-              }`}
-            >
-              <p className="font-semibold text-[#F5F5F7]">Будь-який вільний майстер</p>
-              <p className="mt-1 text-xs text-zinc-400">Найбільше вільних годин</p>
-            </button>
+      {/* Step 2: Barber (hidden when collapsed from ?barberId=...) */}
+      {!barberStepCollapsed && (
+        <section className="rounded-sm border border-white/10 bg-[#141418] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-[#C8A26A]">
+              Крок 2 · Оберіть майстра
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Вартість послуг залежить від категорії майстра.
+            </p>
+          </div>
 
-            {eligibleBarbers.map((barber) => {
-              const active = selectedBarberId === barber.id
-              return (
+          {distinctGrades.length > 1 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setGradeFilter('all')}
+                className={`rounded-sm border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  gradeFilter === 'all'
+                    ? 'border-[#C8A26A] bg-[#C8A26A] text-[#0B0B0D]'
+                    : 'border-white/15 bg-[#0B0B0D] text-zinc-300 hover:border-white/30'
+                }`}
+              >
+                Усі майстри
+              </button>
+              {distinctGrades.map((grade) => (
                 <button
-                  key={barber.id}
+                  key={grade.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedBarberId(barber.id)
-                    setSelectedSlot(null)
-                  }}
-                  className={`rounded-sm border p-4 text-left transition-colors ${
-                    active
-                      ? 'border-[#C8A26A] bg-[#1B1B21]'
-                      : 'border-white/10 bg-[#0B0B0D] hover:border-white/25'
+                  onClick={() => setGradeFilter(grade.id)}
+                  className={`rounded-sm border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    gradeFilter === grade.id
+                      ? 'border-[#C8A26A] bg-[#C8A26A] text-[#0B0B0D]'
+                      : 'border-white/15 bg-[#0B0B0D] text-zinc-300 hover:border-white/30'
                   }`}
                 >
-                  <p className="font-semibold text-[#F5F5F7]">{barber.name}</p>
-                  {barber.bio && (
-                    <p className="mt-1 line-clamp-1 text-xs text-zinc-400">{barber.bio}</p>
-                  )}
+                  {grade.name}
                 </button>
-              )
-            })}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
 
-      {/* Step 3: Date & Time */}
+          {eligibleBarbers.length === 0 ? (
+            <p className="mt-4 text-sm text-zinc-400">
+              Для обраної комбінації послуг поки немає доступних майстрів.
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBarberId('any')
+                  setSelectedSlot(null)
+                }}
+                className={`rounded-sm border p-4 text-left transition-colors ${
+                  selectedBarberId === 'any'
+                    ? 'border-[#C8A26A] bg-[#1B1B21]'
+                    : 'border-white/10 bg-[#0B0B0D] hover:border-white/25'
+                }`}
+              >
+                <p className="font-semibold text-[#F5F5F7]">Будь-який вільний майстер</p>
+                <p className="mt-1 text-xs text-zinc-400">Найбільше вільних годин</p>
+              </button>
+
+              {filteredBarbers.map((barber) => {
+                const active = selectedBarberId === barber.id
+                const barberTotal = resolveServicesTotals(
+                  selectedServices.map(toPricedService),
+                  barber,
+                ).totalPrice
+
+                return (
+                  <button
+                    key={barber.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedBarberId(barber.id)
+                      setSelectedSlot(null)
+                    }}
+                    className={`rounded-sm border p-4 text-left transition-colors ${
+                      active
+                        ? 'border-[#C8A26A] bg-[#1B1B21]'
+                        : 'border-white/10 bg-[#0B0B0D] hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-[#F5F5F7]">{barber.name}</p>
+                      <span className="text-xs font-bold text-[#C8A26A]">
+                        {formatPrice(barberTotal)}
+                      </span>
+                    </div>
+                    {barber.grade && (
+                      <p className="mt-1 text-[11px] uppercase tracking-wider text-zinc-400">
+                        {barber.grade.name}
+                      </p>
+                    )}
+                    {barber.bio && (
+                      <p className="mt-1 line-clamp-1 text-xs text-zinc-500">{barber.bio}</p>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Step 3: Date & Grouped Time Slots */}
       <section className="rounded-sm border border-white/10 bg-[#141418] p-6">
         <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-[#C8A26A]">
           Крок 3 · Оберіть дату та час
@@ -439,29 +674,38 @@ export function BookingFlow({
             </div>
           ) : slotsError ? (
             <p className="text-sm text-red-400">{slotsError}</p>
-          ) : slots.length === 0 ? (
+          ) : groupedSlots.length === 0 ? (
             <p className="rounded-sm border border-white/10 bg-[#0B0B0D] p-4 text-sm text-zinc-400">
               На обрану дату вільних годин немає. Спробуйте інший день або іншого майстра.
             </p>
           ) : (
-            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
-              {slots.map((slot) => {
-                const active = selectedSlot?.startTime === slot.startTime
-                return (
-                  <button
-                    key={slot.startTime}
-                    type="button"
-                    onClick={() => setSelectedSlot(slot)}
-                    className={`rounded-sm border py-2.5 text-sm font-semibold transition-colors ${
-                      active
-                        ? 'border-[#C8A26A] bg-[#C8A26A] text-[#0B0B0D]'
-                        : 'border-white/15 bg-[#0B0B0D] text-[#F5F5F7] hover:border-[#C8A26A]'
-                    }`}
-                  >
-                    {slot.localStartTime}
-                  </button>
-                )
-              })}
+            <div className="space-y-5">
+              {groupedSlots.map((group) => (
+                <div key={group.key}>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    {group.label}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+                    {group.items.map((slot) => {
+                      const active = selectedSlot?.startTime === slot.startTime
+                      return (
+                        <button
+                          key={slot.startTime}
+                          type="button"
+                          onClick={() => setSelectedSlot(slot)}
+                          className={`rounded-sm border py-2.5 text-sm font-semibold transition-colors ${
+                            active
+                              ? 'border-[#C8A26A] bg-[#C8A26A] text-[#0B0B0D]'
+                              : 'border-white/15 bg-[#0B0B0D] text-[#F5F5F7] hover:border-[#C8A26A]'
+                          }`}
+                        >
+                          {slot.localStartTime}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -534,11 +778,14 @@ export function BookingFlow({
 
         <div className="mt-6 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-5 sm:flex-row sm:items-center">
           <div className="text-sm text-zinc-400">
-            {selectedService && selectedSlot ? (
+            {selectedServices.length > 0 && selectedSlot ? (
               <span>
                 Обрано:{' '}
-                <strong className="text-[#F5F5F7]">{selectedService.title}</strong> ·{' '}
-                <strong className="text-[#C8A26A]">{selectedSlot.localStartTime}</strong>
+                <strong className="text-[#F5F5F7]">
+                  {selectedServices.map((s) => s.title).join(' + ')}
+                </strong>{' '}
+                · <strong className="text-[#C8A26A]">{selectedSlot.localStartTime}</strong> (
+                {totals.durationLabel} · {totals.priceLabel})
               </span>
             ) : (
               <span>Оберіть дату та вільний час для завершення запису.</span>
@@ -547,7 +794,7 @@ export function BookingFlow({
 
           <button
             type="submit"
-            disabled={submitting || !selectedSlot || !selectedService}
+            disabled={submitting || !selectedSlot || selectedServices.length === 0}
             className="inline-flex items-center justify-center rounded-sm bg-[#C8A26A] px-7 py-3 text-xs font-semibold uppercase tracking-wider text-[#0B0B0D] transition-colors hover:bg-[#D8B580] disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting ? 'Надсилаємо…' : 'Підтвердити запис'}

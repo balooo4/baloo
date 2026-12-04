@@ -14,7 +14,18 @@ import {
   SHOP_TIMEZONE,
 } from '@/lib/availability'
 import { extractRelationshipId } from '@/lib/booking'
+import { isValidPhone, normalizePhone } from '@/lib/phone'
+import {
+  extractAppointmentServiceIds,
+  resolveBarberGradeInfo,
+  resolveServicesTotals,
+} from '@/lib/pricing'
 import { getMediaUrl } from '@/lib/storefront'
+import {
+  type EffectiveWorkHours,
+  getEffectiveWorkHoursMap,
+  scheduleKey,
+} from '@/lib/work-schedule'
 import type { Appointment } from '@/payload-types'
 import { TIME_REGEX, timeToMinutes } from '@/utilities/time'
 
@@ -67,8 +78,14 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const modeParam = searchParams.get('mode')
-  const mode: 'day' | 'week' | 'month' =
-    modeParam === 'week' ? 'week' : modeParam === 'month' ? 'month' : 'day'
+  const mode: 'day' | 'week' | 'month' | 'range' =
+    modeParam === 'week'
+      ? 'week'
+      : modeParam === 'month'
+        ? 'month'
+        : modeParam === 'range'
+          ? 'range'
+          : 'day'
   const dateParam = searchParams.get('date')
   const date = dateParam || getKyivDateString(new Date())
   const barberIdParam = searchParams.get('barberId')
@@ -145,10 +162,11 @@ export async function GET(request: Request) {
             }),
           ])
 
+    const effectiveMap = await getEffectiveWorkHoursMap(payload, barbersRes.docs, monthDates)
+
     const days: Record<string, { occupancyPercent: number; isWorkingDay: boolean }> = {}
 
     for (const dayStr of monthDates) {
-      const dow = getKyivDayOfWeek(dayStr)
       const { dayStartUtc, dayEndUtc } = getKyivDayRangeUtc(dayStr)
       const dayStartMs = dayStartUtc.getTime()
       const dayEndMs = dayEndUtc.getTime()
@@ -156,7 +174,7 @@ export async function GET(request: Request) {
       let capacityMinutes = 0
 
       for (const barber of barbersRes.docs) {
-        const wh = (barber.workingHours ?? []).find((w) => w.dayOfWeek === dow)
+        const wh = effectiveMap.get(scheduleKey(barber.id, dayStr))
         if (!wh?.isWorking || !wh.startTime || !wh.endTime) continue
 
         const workStartMs = kyivDateTimeToUtc(dayStr, wh.startTime).getTime()
@@ -201,15 +219,51 @@ export async function GET(request: Request) {
     })
   }
 
+  let rangeFrom = date
+  let rangeTo = date
+
+  if (mode === 'range') {
+    const fromParam = searchParams.get('from') || date
+    const toParam = searchParams.get('to') || fromParam
+    if (!isValidDateString(fromParam) || !isValidDateString(toParam)) {
+      return NextResponse.json(
+        { error: 'Параметри from та to мають бути у форматі YYYY-MM-DD.' },
+        { status: 400 },
+      )
+    }
+    if (fromParam > toParam) {
+      return NextResponse.json(
+        { error: 'Дата "З" не може бути пізнішою за дату "По".' },
+        { status: 400 },
+      )
+    }
+    const [fy, fm, fd] = fromParam.split('-').map(Number)
+    const [ty, tm, td] = toParam.split('-').map(Number)
+    const spanDays =
+      Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000) + 1
+    if (spanDays > 31) {
+      return NextResponse.json(
+        { error: 'Максимальний період для перегляду — 31 день.' },
+        { status: 400 },
+      )
+    }
+    rangeFrom = fromParam
+    rangeTo = toParam
+  }
+
   const weekDays = getWeekDays(date)
   const rangeStartUtc =
     mode === 'week'
       ? getKyivDayRangeUtc(weekDays[0]).dayStartUtc
-      : getKyivDayRangeUtc(date).dayStartUtc
+      : mode === 'range'
+        ? getKyivDayRangeUtc(rangeFrom).dayStartUtc
+        : getKyivDayRangeUtc(date).dayStartUtc
   const rangeEndUtc =
     mode === 'week'
       ? getKyivDayRangeUtc(weekDays[6]).dayEndUtc
-      : getKyivDayRangeUtc(date).dayEndUtc
+      : mode === 'range'
+        ? getKyivDayRangeUtc(rangeTo).dayEndUtc
+        : getKyivDayRangeUtc(date).dayEndUtc
 
   const rangeStartIso = rangeStartUtc.toISOString()
   const rangeEndIso = rangeEndUtc.toISOString()
@@ -282,8 +336,8 @@ export async function GET(request: Request) {
   const missingServiceIds = Array.from(
     new Set(
       appointmentsRes.docs
-        .map((a) => extractRelationshipId(a.service))
-        .filter((id): id is number => id !== null && !serviceById.has(id)),
+        .flatMap((a) => extractAppointmentServiceIds(a))
+        .filter((id) => !serviceById.has(id)),
     ),
   )
 
@@ -300,16 +354,53 @@ export async function GET(request: Request) {
     }
   }
 
+  const clientIds = Array.from(
+    new Set(
+      appointmentsRes.docs
+        .map((a) => extractRelationshipId(a.client))
+        .filter((id): id is number => id !== null),
+    ),
+  )
+
+  const clientById = new Map<
+    number,
+    { notes: string; visitsCount: number; noShowCount: number }
+  >()
+
+  if (clientIds.length > 0) {
+    const clientsRes = await payload.find({
+      collection: 'clients',
+      where: { id: { in: clientIds } },
+      limit: clientIds.length,
+      depth: 0,
+      overrideAccess: true,
+    })
+    for (const c of clientsRes.docs) {
+      clientById.set(c.id, {
+        notes: c.notes ?? '',
+        visitsCount: c.visitsCount ?? 0,
+        noShowCount: c.noShowCount ?? 0,
+      })
+    }
+  }
+
   let totalActive = 0
   let confirmedCount = 0
   let pendingCount = 0
   let expectedRevenue = 0
 
   const appointments = appointmentsRes.docs.map((appt) => {
-    const serviceId = extractRelationshipId(appt.service) ?? 0
+    const serviceIds = extractAppointmentServiceIds(appt)
     const barberId = extractRelationshipId(appt.barber) ?? 0
-    const svc = serviceById.get(serviceId)
-    const snapshotPrice = typeof appt.price === 'number' ? appt.price : (svc?.price ?? 0)
+    const apptServices = serviceIds
+      .map((id) => serviceById.get(id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+    const apptBarber = barbersRes.docs.find((b) => b.id === barberId) ?? null
+    const { totalDuration: resolvedDuration, totalPrice: fallbackPrice } =
+      resolveServicesTotals(apptServices, apptBarber)
+    const totalDuration = resolvedDuration || 60
+    const serviceTitles = apptServices.map((s) => s.title)
+    const snapshotPrice = typeof appt.price === 'number' ? appt.price : fallbackPrice
     const isOwnOrAdmin = isAdmin || barberId === barberProfileId
 
     if (isOwnOrAdmin) {
@@ -325,21 +416,34 @@ export async function GET(request: Request) {
     const endDate = new Date(appt.endTime)
     const localDate = getKyivDateString(startDate)
 
+    const clientId = extractRelationshipId(appt.client)
+    const crmClient = clientId ? clientById.get(clientId) : undefined
+    const visitsCount = crmClient?.visitsCount ?? 0
+    const noShowCount = crmClient?.noShowCount ?? 0
+    const isNewClient = visitsCount <= 1 && noShowCount === 0
+
     return {
       id: appt.id,
       barberId,
-      serviceId,
-      serviceTitle: svc?.title ?? 'Послуга',
+      serviceId: serviceIds[0] ?? 0,
+      serviceIds,
+      serviceTitles,
+      serviceTitle: serviceTitles.length > 0 ? serviceTitles.join(' + ') : 'Послуга',
       servicePrice: snapshotPrice,
-      serviceDuration: svc?.durationMinutes ?? 60,
+      serviceDuration: totalDuration,
       startTime: appt.startTime,
       endTime: appt.endTime,
       localDate,
       localStartTime: formatKyivTime(startDate),
       localEndTime: formatKyivTime(endDate),
+      clientId,
       clientName: appt.clientName,
       clientPhone: isOwnOrAdmin ? appt.clientPhone : '',
       clientTelegram: isOwnOrAdmin ? (appt.clientTelegram ?? null) : null,
+      clientNotes: crmClient?.notes ?? '',
+      clientVisitsCount: visitsCount,
+      clientNoShowCount: noShowCount,
+      isNewClient,
       notes: isOwnOrAdmin ? (appt.notes ?? null) : null,
       color: appt.color ?? 'default',
       status: appt.status,
@@ -364,21 +468,43 @@ export async function GET(request: Request) {
     }
   })
 
-  const barbers = barbersRes.docs.map((b) => ({
-    id: b.id,
-    name: b.name,
-    grade: b.grade ?? 'barber',
-    photoUrl: getMediaUrl(b.photo),
-    workingHours: b.workingHours ?? [],
-  }))
+  const targetDates = mode === 'week' ? weekDays : [date]
+  const effectiveMap = await getEffectiveWorkHoursMap(payload, barbersRes.docs, targetDates)
+
+  const barbers = barbersRes.docs.map((b) => {
+    const schedulesByDate: Record<string, EffectiveWorkHours> = {}
+    for (const d of targetDates) {
+      const eff = effectiveMap.get(scheduleKey(b.id, d))
+      if (eff) schedulesByDate[d] = eff
+    }
+    const gradeInfo = resolveBarberGradeInfo(b.grade as number | { id: number; name: string } | null)
+    return {
+      id: b.id,
+      name: b.name,
+      grade: gradeInfo,
+      gradeId: gradeInfo?.id ?? extractRelationshipId(b.grade),
+      gradeName: gradeInfo?.name ?? 'Барбер',
+      photoUrl: getMediaUrl(b.photo),
+      workingHours: b.workingHours ?? [],
+      schedulesByDate,
+    }
+  })
 
   const services = servicesRes.docs.map((s) => ({
     id: s.id,
     title: s.title,
     durationMinutes: s.durationMinutes,
     price: s.price,
-    seniorPrice: s.seniorPrice ?? null,
-    topPrice: s.topPrice ?? null,
+    gradeOverrides: (s.gradeOverrides ?? []).map((row) => ({
+      gradeId: extractRelationshipId(row.grade),
+      price: row.price ?? null,
+      durationMinutes: row.durationMinutes ?? null,
+    })),
+    barberOverrides: (s.barberOverrides ?? []).map((row) => ({
+      barberId: extractRelationshipId(row.barber),
+      price: row.price ?? null,
+      durationMinutes: row.durationMinutes ?? null,
+    })),
     barberIds: (s.barbers ?? [])
       .map((b) => extractRelationshipId(b))
       .filter((id): id is number => id !== null),
@@ -387,6 +513,8 @@ export async function GET(request: Request) {
   return NextResponse.json({
     mode,
     date,
+    from: rangeFrom,
+    to: rangeTo,
     weekDays,
     selectedBarberId,
     timezone: SHOP_TIMEZONE,
@@ -413,6 +541,8 @@ type PostBody =
       kind?: 'appointment'
       barberId?: unknown
       serviceId?: unknown
+      serviceIds?: unknown
+      clientId?: unknown
       date?: unknown
       startTime?: unknown
       clientName?: unknown
@@ -495,9 +625,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ blockedSlot: created }, { status: 201 })
   }
 
-  const serviceId = Number(body.serviceId)
+  const rawServiceIds = Array.isArray(body.serviceIds)
+    ? body.serviceIds.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    : Number.isInteger(Number(body.serviceId)) && Number(body.serviceId) > 0
+      ? [Number(body.serviceId)]
+      : []
+  const serviceIds = Array.from(new Set(rawServiceIds))
+  const clientId =
+    Number.isInteger(Number(body.clientId)) && Number(body.clientId) > 0
+      ? Number(body.clientId)
+      : undefined
   const clientName = typeof body.clientName === 'string' ? body.clientName.trim() : ''
-  const clientPhone = typeof body.clientPhone === 'string' ? body.clientPhone.trim() : ''
+  const rawPhone = typeof body.clientPhone === 'string' ? body.clientPhone.trim() : ''
   const clientTelegram =
     typeof body.clientTelegram === 'string' && body.clientTelegram.trim()
       ? body.clientTelegram.trim()
@@ -509,15 +648,16 @@ export async function POST(request: Request) {
     typeof body.status === 'string' ? body.status : 'confirmed'
   ) as Appointment['status']
 
-  if (!Number.isInteger(serviceId) || serviceId <= 0) {
-    return NextResponse.json({ error: 'Оберіть послугу.' }, { status: 400 })
+  if (serviceIds.length === 0) {
+    return NextResponse.json({ error: 'Оберіть хоча б одну послугу.' }, { status: 400 })
   }
   if (clientName.length < 2) {
     return NextResponse.json({ error: "Вкажіть ім'я клієнта." }, { status: 400 })
   }
-  if (!/^\+?[\d\s()-]{9,20}$/.test(clientPhone)) {
+  if (!isValidPhone(rawPhone)) {
     return NextResponse.json({ error: 'Невірний формат телефону.' }, { status: 400 })
   }
+  const clientPhone = normalizePhone(rawPhone)
 
   const startUtc = kyivDateTimeToUtc(date, startTime).toISOString()
 
@@ -528,7 +668,9 @@ export async function POST(request: Request) {
       user,
       data: {
         barber: barberId,
-        service: serviceId,
+        services: serviceIds,
+        service: serviceIds[0],
+        ...(clientId ? { client: clientId } : {}),
         startTime: startUtc,
         endTime: startUtc,
         clientName,
@@ -562,6 +704,7 @@ export async function PATCH(request: Request) {
 
   let body: {
     appointmentId?: unknown
+    serviceIds?: unknown
     status?: unknown
     notes?: unknown
     color?: unknown
@@ -603,6 +746,15 @@ export async function PATCH(request: Request) {
 
   const updateData: Record<string, unknown> = {}
 
+  if (Array.isArray(body.serviceIds) && body.serviceIds.length > 0) {
+    const sIds = Array.from(
+      new Set(body.serviceIds.map(Number).filter((n) => Number.isInteger(n) && n > 0)),
+    )
+    if (sIds.length > 0) {
+      updateData.services = sIds
+      updateData.service = sIds[0]
+    }
+  }
   if (typeof body.status === 'string') {
     updateData.status = body.status
   }
