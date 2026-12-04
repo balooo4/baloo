@@ -121,8 +121,104 @@
   cursor: pointer;
 }
 
-.settingsWrap {
+.settingsWrap,
+.calendarWrap {
   position: relative;
+}
+
+.calendarPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 35;
+  width: 296px;
+  padding: 14px;
+  border: 1px solid var(--theme-elevation-200);
+  border-radius: 8px;
+  background: var(--theme-elevation-50);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+}
+
+.calendarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.calendarMonthTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.calendarWeekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--theme-elevation-500);
+}
+
+.calendarGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.calendarDayBtn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--theme-text);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.calendarDayBtn:hover {
+  background: var(--theme-elevation-100);
+}
+
+.calendarDayActive {
+  background: rgba(200, 162, 106, 0.22);
+  color: #c8a26a;
+  font-weight: 800;
+}
+
+.calendarDayOff {
+  color: var(--theme-elevation-400);
+}
+
+.ringSvg {
+  position: absolute;
+  inset: 0;
+  width: 36px;
+  height: 36px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.readOnlyBadge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--theme-elevation-200);
+  background: var(--theme-elevation-100);
+  color: var(--theme-elevation-600);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .settingsPopover {
@@ -207,7 +303,9 @@
 }
 
 .gridScroll {
-  overflow-x: auto;
+  max-height: calc(100vh - 240px);
+  min-height: 460px;
+  overflow: auto;
   border: 1px solid var(--theme-elevation-150);
   border-radius: 6px;
   background: var(--theme-elevation-0);
@@ -223,7 +321,7 @@
   background: var(--theme-elevation-50);
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 20;
 }
 
 .timeCorner {

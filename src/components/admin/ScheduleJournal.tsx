@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { timeToMinutes } from '@/utilities/time'
 
@@ -174,6 +174,21 @@ function getDayOfWeekFromDate(dateStr: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
 }
 
+function shiftMonthStr(monthStr: string, delta: number): string {
+  const [y, m] = monthStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1))
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function getRingColor(percent: number, isWorkingDay: boolean): string | null {
+  if (!isWorkingDay || percent <= 0) return null
+  if (percent < 50) return '#22c55e'
+  if (percent <= 85) return '#f59e0b'
+  return '#f43f5e'
+}
+
+const WEEKDAY_HEADERS_UK = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'] as const
+
 export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [date, setDate] = useState(initialDate)
   const [viewMode, setViewMode] = useState<ViewMode>('day')
@@ -181,6 +196,15 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const [showCancelled, setShowCancelled] = useState(false)
   const [onlyMySchedule, setOnlyMySchedule] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [calendarMonth, setCalendarMonth] = useState(() => initialDate.slice(0, 7))
+  const [monthOccupancy, setMonthOccupancy] = useState<
+    Record<string, { occupancyPercent: number; isWorkingDay: boolean }>
+  >({})
+  const [monthLoading, setMonthLoading] = useState(false)
+  const settingsRef = useRef<HTMLDivElement | null>(null)
+  const calendarRef = useRef<HTMLDivElement | null>(null)
+  const gridScrollRef = useRef<HTMLDivElement | null>(null)
   const [settings, setSettings] = useState<{ granularity: Granularity; hiddenBarberIds: number[] }>({
     granularity: 30,
     hiddenBarberIds: [],
@@ -192,6 +216,65 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     data: ScheduleData | null
     error: string | null
   }>({ key: null, data: null, error: null })
+
+  // Close Settings and Calendar popovers on outside click or Escape
+  useEffect(() => {
+    if (!settingsOpen && !calendarOpen) return
+
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (settingsOpen && settingsRef.current && !settingsRef.current.contains(target)) {
+        setSettingsOpen(false)
+      }
+      if (calendarOpen && calendarRef.current && !calendarRef.current.contains(target)) {
+        setCalendarOpen(false)
+      }
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSettingsOpen(false)
+        setCalendarOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleMouseDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [settingsOpen, calendarOpen])
+
+  // Fetch month occupancy when custom calendar is open
+  useEffect(() => {
+    if (!calendarOpen) return
+    const controller = new AbortController()
+    const params = new URLSearchParams({
+      mode: 'month',
+      date: `${calendarMonth}-01`,
+    })
+    if (viewMode === 'week' && weekBarberId) {
+      params.set('barberId', String(weekBarberId))
+    }
+
+    fetch(`/api/admin/schedule?${params.toString()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => res.json())
+      .then((json: { days?: Record<string, { occupancyPercent: number; isWorkingDay: boolean }> }) => {
+        if (!controller.signal.aborted) {
+          setMonthOccupancy(json.days ?? {})
+          setMonthLoading(false)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setMonthLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [calendarOpen, calendarMonth, viewMode, weekBarberId])
 
   // Load persisted journal settings after hydration
   useEffect(() => {
@@ -481,7 +564,23 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
   const activeWeekBarberId =
     weekBarberId ?? data?.selectedBarberId ?? (isBarberRole ? myBarberId : null) ?? allBarbers[0]?.id ?? 0
   const activeWeekBarber = allBarbers.find((b) => b.id === activeWeekBarberId) ?? null
-  const weekDays = data?.weekDays ?? []
+  const weekDays = useMemo(() => data?.weekDays ?? [], [data?.weekDays])
+  const hasScheduleData = Boolean(data) && allBarbers.length > 0
+
+  // Auto-scroll to current time (when viewing today) or 10:00 (other days)
+  useEffect(() => {
+    if (viewMode === 'list' || !hasScheduleData || !gridScrollRef.current) return
+
+    const viewingToday =
+      viewMode === 'day' ? isToday : weekDays.includes(kyivNow.dateStr)
+
+    if (viewingToday && nowOffsetPx !== null) {
+      gridScrollRef.current.scrollTop = Math.max(0, nowOffsetPx - 120)
+    } else {
+      const tenAmOffsetPx = ((10 * 60 - GRID_START_MINUTES) / granularity) * slotHeightPx
+      gridScrollRef.current.scrollTop = tenAmOffsetPx
+    }
+  }, [viewMode, date, granularity, slotHeightPx, isToday, nowOffsetPx, weekDays, kyivNow.dateStr, hasScheduleData])
 
   const dayColumnsStyle = {
     gridTemplateColumns: `64px repeat(${Math.max(visibleBarbers.length, 1)}, minmax(180px, 1fr))`,
@@ -500,27 +599,6 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
       ((Math.max(eMins, sMins + granularity) - sMins) / granularity) * slotHeightPx - 2,
       50,
     )
-
-    if (!appt.canEdit) {
-      return (
-        <div
-          key={`appt-${appt.id}`}
-          title={`${appt.localStartTime}–${appt.localEndTime} · Зайнято`}
-          className={`${styles.apptCard} ${styles.status_cancelled} ${styles.color_default}`}
-          style={{ top: `${top + 1}px`, height: `${height}px`, cursor: 'default' }}
-        >
-          <div className={styles.apptStrip}>
-            <span>
-              {appt.localStartTime}–{appt.localEndTime}
-            </span>
-            <span>⊘</span>
-          </div>
-          <div className={styles.apptBody}>
-            <div className={styles.apptClient}>Зайнято</div>
-          </div>
-        </div>
-      )
-    }
 
     const cardTitle = `${appt.localStartTime}–${appt.localEndTime} · ${appt.clientName} · ${appt.serviceTitle} · ${STATUS_LABELS[appt.status]}`
     const colorClass = styles[`color_${appt.color ?? 'default'}`]
@@ -545,14 +623,16 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
         </div>
         <div className={`${styles.apptBody} ${isCompact ? '' : styles.apptBodyStandard}`}>
           <div className={styles.apptClient}>{appt.clientName}</div>
-          {!isCompact && appt.clientPhone && (
+          {!isCompact && appt.canEdit && appt.clientPhone && (
             <div className={styles.apptService}>{appt.clientPhone}</div>
           )}
           <div className={styles.apptService}>
             {appt.serviceTitle}
             {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
           </div>
-          {!isCompact && appt.notes && <div className={styles.apptNotes}>{appt.notes}</div>}
+          {!isCompact && appt.canEdit && appt.notes && (
+            <div className={styles.apptNotes}>{appt.notes}</div>
+          )}
         </div>
       </button>
     )
@@ -614,13 +694,142 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           >
             ←
           </button>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-            className={styles.dateInput}
-            aria-label="Обрати дату"
-          />
+          <div className={styles.calendarWrap} ref={calendarRef}>
+            <button
+              type="button"
+              className={styles.btn}
+              aria-label="Обрати дату в календарі"
+              onClick={() => {
+                if (!calendarOpen) {
+                  setCalendarMonth(date.slice(0, 7))
+                  setMonthLoading(true)
+                }
+                setCalendarOpen((o) => !o)
+              }}
+            >
+              📅 {date.split('-').reverse().join('.')}
+            </button>
+
+            {calendarOpen && (
+              <div className={styles.calendarPopover}>
+                <div className={styles.calendarHeader}>
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    onClick={() => {
+                      setMonthLoading(true)
+                      setCalendarMonth((m) => shiftMonthStr(m, -1))
+                    }}
+                  >
+                    ←
+                  </button>
+                  <span className={styles.calendarMonthTitle}>
+                    {new Intl.DateTimeFormat('uk-UA', {
+                      timeZone: 'Europe/Kyiv',
+                      month: 'long',
+                      year: 'numeric',
+                    }).format(
+                      new Date(
+                        Date.UTC(
+                          Number(calendarMonth.split('-')[0]),
+                          Number(calendarMonth.split('-')[1]) - 1,
+                          15,
+                        ),
+                      ),
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.btn}
+                    onClick={() => {
+                      setMonthLoading(true)
+                      setCalendarMonth((m) => shiftMonthStr(m, 1))
+                    }}
+                  >
+                    →
+                  </button>
+                </div>
+
+                <div className={styles.calendarWeekdays}>
+                  {WEEKDAY_HEADERS_UK.map((wd) => (
+                    <span key={wd}>{wd}</span>
+                  ))}
+                </div>
+
+                <div className={styles.calendarGrid} style={{ opacity: monthLoading ? 0.6 : 1 }}>
+                  {(() => {
+                    const [y, m] = calendarMonth.split('-').map(Number)
+                    const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay()
+                    const leadingBlanks = firstDow === 0 ? 6 : firstDow - 1
+                    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate()
+                    const radius = 14
+                    const circumference = 2 * Math.PI * radius
+
+                    return (
+                      <>
+                        {Array.from({ length: leadingBlanks }).map((_, i) => (
+                          <span key={`blank-${i}`} />
+                        ))}
+                        {Array.from({ length: daysInMonth }, (_, idx) => {
+                          const dayNum = idx + 1
+                          const dayStr = `${calendarMonth}-${String(dayNum).padStart(2, '0')}`
+                          const info = monthOccupancy[dayStr]
+                          const pct = info?.occupancyPercent ?? 0
+                          const isWorking = info?.isWorkingDay ?? true
+                          const ringColor = getRingColor(pct, isWorking)
+                          const dashOffset = circumference * (1 - pct / 100)
+
+                          return (
+                            <button
+                              key={dayStr}
+                              type="button"
+                              title={
+                                isWorking
+                                  ? `${dayStr}: завантаженість ${pct}%`
+                                  : `${dayStr}: вихідний`
+                              }
+                              onClick={() => {
+                                setDate(dayStr)
+                                setCalendarOpen(false)
+                              }}
+                              className={`${styles.calendarDayBtn} ${
+                                dayStr === date ? styles.calendarDayActive : ''
+                              } ${!isWorking ? styles.calendarDayOff : ''}`}
+                            >
+                              <svg className={styles.ringSvg} viewBox="0 0 36 36" aria-hidden="true">
+                                <circle
+                                  cx="18"
+                                  cy="18"
+                                  r={radius}
+                                  fill="none"
+                                  stroke="rgba(161, 161, 170, 0.22)"
+                                  strokeWidth="2.5"
+                                />
+                                {ringColor && (
+                                  <circle
+                                    cx="18"
+                                    cy="18"
+                                    r={radius}
+                                    fill="none"
+                                    stroke={ringColor}
+                                    strokeWidth="2.5"
+                                    strokeLinecap="round"
+                                    strokeDasharray={circumference}
+                                    strokeDashoffset={dashOffset}
+                                  />
+                                )}
+                              </svg>
+                              <span>{dayNum}</span>
+                            </button>
+                          )
+                        })}
+                      </>
+                    )
+                  })()}
+                </div>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             className={styles.btn}
@@ -697,7 +906,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             Скасовані
           </label>
 
-          <div className={styles.settingsWrap}>
+          <div className={styles.settingsWrap} ref={settingsRef}>
             <button
               type="button"
               className={styles.btn}
@@ -871,11 +1080,8 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
                 <button
                   key={`list-appt-${appt.id}`}
                   type="button"
-                  disabled={!appt.canEdit}
-                  onClick={() => appt.canEdit && openApptModal(appt)}
-                  className={`${styles.listRow} ${styles[`status_${appt.status}`]} ${
-                    appt.canEdit ? colorClass : styles.color_default
-                  }`}
+                  onClick={() => openApptModal(appt)}
+                  className={`${styles.listRow} ${styles[`status_${appt.status}`]} ${colorClass}`}
                 >
                   <div>
                     <strong>
@@ -895,7 +1101,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           })()}
         </div>
       ) : viewMode === 'week' ? (
-        <div className={styles.gridScroll}>
+        <div className={styles.gridScroll} ref={gridScrollRef}>
           <div className={styles.gridContainer}>
             <div className={styles.headerRow} style={weekColumnsStyle}>
               <div className={styles.timeCorner}>Час</div>
@@ -995,7 +1201,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
           </div>
         </div>
       ) : (
-        <div className={styles.gridScroll}>
+        <div className={styles.gridScroll} ref={gridScrollRef}>
           <div className={styles.gridContainer}>
             <div className={styles.headerRow} style={dayColumnsStyle}>
               <div className={styles.timeCorner}>Час</div>
@@ -1301,145 +1507,151 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
               </button>
             </div>
 
-            <div className={styles.segmented} style={{ width: '100%', marginBottom: '14px' }}>
-              {(
-                [
-                  { key: 'pending', label: 'Очікує' },
-                  { key: 'confirmed', label: 'Підтверджено' },
-                  { key: 'no_show', label: "Не з'явився" },
-                  { key: 'cancelled', label: 'Скасовано' },
-                ] as const
-              ).map((st) => (
-                <button
-                  key={st.key}
-                  type="button"
-                  disabled={saving}
-                  style={{ flex: 1 }}
-                  className={`${styles.segBtn} ${
-                    selectedAppt.status === st.key ? styles.segBtnActive : ''
-                  }`}
-                  onClick={() => void handlePatchAppointment({ status: st.key })}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
+            {selectedAppt.canEdit && (
+              <div className={styles.segmented} style={{ width: '100%', marginBottom: '14px' }}>
+                {(
+                  [
+                    { key: 'pending', label: 'Очікує' },
+                    { key: 'confirmed', label: 'Підтверджено' },
+                    { key: 'no_show', label: "Не з'явився" },
+                    { key: 'cancelled', label: 'Скасовано' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.key}
+                    type="button"
+                    disabled={saving}
+                    style={{ flex: 1 }}
+                    className={`${styles.segBtn} ${
+                      selectedAppt.status === st.key ? styles.segBtnActive : ''
+                    }`}
+                    onClick={() => void handlePatchAppointment({ status: st.key })}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <p style={{ margin: '0 0 6px', fontSize: '15px', fontWeight: 700 }}>
               {selectedAppt.clientName}
             </p>
-            <p style={{ margin: '0 0 6px', fontSize: '13px' }}>
-              📞{' '}
-              <a
-                href={`tel:${selectedAppt.clientPhone.replace(/[^\d+]/g, '')}`}
-                style={{ color: '#C8A26A' }}
-              >
-                {selectedAppt.clientPhone}
-              </a>
-              {selectedAppt.clientTelegram ? ` · ${selectedAppt.clientTelegram}` : ''}
-            </p>
+            {selectedAppt.canEdit && selectedAppt.clientPhone && (
+              <p style={{ margin: '0 0 6px', fontSize: '13px' }}>
+                📞{' '}
+                <a
+                  href={`tel:${selectedAppt.clientPhone.replace(/[^\d+]/g, '')}`}
+                  style={{ color: '#C8A26A' }}
+                >
+                  {selectedAppt.clientPhone}
+                </a>
+                {selectedAppt.clientTelegram ? ` · ${selectedAppt.clientTelegram}` : ''}
+              </p>
+            )}
             <p style={{ margin: '0 0 12px', fontSize: '13px', opacity: 0.85 }}>
               ✂️ {selectedAppt.serviceTitle} ({selectedAppt.serviceDuration} хв ·{' '}
-              {selectedAppt.servicePrice ?? 0} ₴)
+              {selectedAppt.servicePrice ?? 0} ₴) · <b>{STATUS_LABELS[selectedAppt.status]}</b>
             </p>
 
             {modalError && <div className={styles.errorBox}>{modalError}</div>}
 
-            <div className={styles.field}>
-              <span className={styles.label}>Колір запису</span>
-              <div className={styles.swatches}>
-                {COLOR_SWATCHES.map((sw) => (
-                  <button
-                    key={sw.key}
-                    type="button"
-                    disabled={saving}
-                    title={sw.label}
-                    aria-label={sw.label}
-                    onClick={() => void handlePatchAppointment({ color: sw.key }, false)}
-                    className={`${styles.swatchBtn} ${
-                      (selectedAppt.color ?? 'default') === sw.key ? styles.swatchBtnActive : ''
-                    }`}
-                    style={{ backgroundColor: sw.hex }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className={styles.field}>
-              <label className={styles.label}>Нотатка</label>
-              <textarea
-                className={styles.textarea}
-                rows={2}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-              />
-              <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                <button
-                  type="button"
-                  disabled={saving}
-                  className={styles.btn}
-                  onClick={() => void handlePatchAppointment({ notes: editNotes }, false)}
-                >
-                  Зберегти нотатку
-                </button>
-                {selectedAppt.canEdit && (
-                  <button type="button" className={styles.btn} onClick={handleDuplicateAppt}>
-                    ⧉ Дублювати запис (+7 дн)
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div
-              style={{
-                borderTop: '1px solid var(--theme-elevation-150)',
-                paddingTop: '12px',
-                marginTop: '12px',
-              }}
-            >
-              <p className={styles.label}>Перенести візит</p>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: isBarberRole ? '120px auto' : '1fr 100px auto',
-                  gap: '8px',
-                }}
-              >
-                {!isBarberRole && (
-                  <select
-                    className={styles.select}
-                    value={rescheduleBarberId}
-                    onChange={(e) => setRescheduleBarberId(Number(e.target.value))}
-                  >
-                    {allBarbers.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
+            {selectedAppt.canEdit && (
+              <>
+                <div className={styles.field}>
+                  <span className={styles.label}>Колір запису</span>
+                  <div className={styles.swatches}>
+                    {COLOR_SWATCHES.map((sw) => (
+                      <button
+                        key={sw.key}
+                        type="button"
+                        disabled={saving}
+                        title={sw.label}
+                        aria-label={sw.label}
+                        onClick={() => void handlePatchAppointment({ color: sw.key }, false)}
+                        className={`${styles.swatchBtn} ${
+                          (selectedAppt.color ?? 'default') === sw.key ? styles.swatchBtnActive : ''
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                      />
                     ))}
-                  </select>
-                )}
-                <input
-                  className={styles.input}
-                  value={rescheduleTime}
-                  onChange={(e) => setRescheduleTime(e.target.value)}
-                  placeholder="14:00"
-                />
-                <button
-                  type="button"
-                  disabled={saving}
-                  className={styles.btn}
-                  onClick={() =>
-                    void handlePatchAppointment({
-                      ...(isBarberRole ? {} : { barberId: rescheduleBarberId }),
-                      date: selectedAppt.localDate || date,
-                      startTime: rescheduleTime,
-                    })
-                  }
+                  </div>
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label}>Нотатка</label>
+                  <textarea
+                    className={styles.textarea}
+                    rows={2}
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                  />
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      className={styles.btn}
+                      onClick={() => void handlePatchAppointment({ notes: editNotes }, false)}
+                    >
+                      Зберегти нотатку
+                    </button>
+                    <button type="button" className={styles.btn} onClick={handleDuplicateAppt}>
+                      ⧉ Дублювати запис (+7 дн)
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    borderTop: '1px solid var(--theme-elevation-150)',
+                    paddingTop: '12px',
+                    marginTop: '12px',
+                  }}
                 >
-                  Перенести
-                </button>
-              </div>
-            </div>
+                  <p className={styles.label}>Перенести візит</p>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: isBarberRole ? '120px auto' : '1fr 100px auto',
+                      gap: '8px',
+                    }}
+                  >
+                    {!isBarberRole && (
+                      <select
+                        className={styles.select}
+                        value={rescheduleBarberId}
+                        onChange={(e) => setRescheduleBarberId(Number(e.target.value))}
+                      >
+                        {allBarbers.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      className={styles.input}
+                      value={rescheduleTime}
+                      onChange={(e) => setRescheduleTime(e.target.value)}
+                      placeholder="14:00"
+                    />
+                    <button
+                      type="button"
+                      disabled={saving}
+                      className={styles.btn}
+                      onClick={() =>
+                        void handlePatchAppointment({
+                          ...(isBarberRole ? {} : { barberId: rescheduleBarberId }),
+                          date: selectedAppt.localDate || date,
+                          startTime: rescheduleTime,
+                        })
+                      }
+                    >
+                      Перенести
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

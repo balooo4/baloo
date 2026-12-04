@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { adminOnly, anyone, hideFromBarber } from '../access'
+import { adminOnly, anyone, authenticated, hideFromBarber } from '../access'
 
 export const Media: CollectionConfig = {
   slug: 'media',
@@ -14,7 +14,7 @@ export const Media: CollectionConfig = {
   },
   access: {
     read: anyone,
-    create: adminOnly,
+    create: authenticated,
     update: adminOnly,
     delete: adminOnly,
   },

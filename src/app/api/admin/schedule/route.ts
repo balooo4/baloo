@@ -67,7 +67,8 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const modeParam = searchParams.get('mode')
-  const mode: 'day' | 'week' = modeParam === 'week' ? 'week' : 'day'
+  const mode: 'day' | 'week' | 'month' =
+    modeParam === 'week' ? 'week' : modeParam === 'month' ? 'month' : 'day'
   const dateParam = searchParams.get('date')
   const date = dateParam || getKyivDateString(new Date())
   const barberIdParam = searchParams.get('barberId')
@@ -77,6 +78,127 @@ export async function GET(request: Request) {
       { error: 'Параметр date має бути у форматі YYYY-MM-DD.' },
       { status: 400 },
     )
+  }
+
+  const requestedBarberId =
+    barberIdParam && /^\d+$/.test(barberIdParam) ? Number(barberIdParam) : null
+
+  if (mode === 'month') {
+    const [yearNum, monthNum] = date.split('-').map(Number)
+    const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate()
+    const monthPrefix = `${yearNum}-${String(monthNum).padStart(2, '0')}`
+    const monthDates = Array.from(
+      { length: daysInMonth },
+      (_, idx) => `${monthPrefix}-${String(idx + 1).padStart(2, '0')}`,
+    )
+
+    const monthStartUtc = getKyivDayRangeUtc(monthDates[0]).dayStartUtc
+    const monthEndUtc = getKyivDayRangeUtc(monthDates[monthDates.length - 1]).dayEndUtc
+    const monthStartIso = monthStartUtc.toISOString()
+    const monthEndIso = monthEndUtc.toISOString()
+
+    const barbersRes = await payload.find({
+      collection: 'barbers',
+      where: {
+        and: [
+          { isActive: { equals: true } },
+          ...(requestedBarberId ? [{ id: { equals: requestedBarberId } }] : []),
+        ],
+      },
+      limit: 50,
+      depth: 0,
+      overrideAccess: true,
+    })
+
+    const targetBarberIds = barbersRes.docs.map((b) => b.id)
+
+    const [appointmentsRes, blockedRes] =
+      targetBarberIds.length === 0
+        ? [{ docs: [] }, { docs: [] }]
+        : await Promise.all([
+            payload.find({
+              collection: 'appointments',
+              where: {
+                and: [
+                  { barber: { in: targetBarberIds } },
+                  { status: { in: ['pending', 'confirmed', 'completed'] } },
+                  { startTime: { less_than: monthEndIso } },
+                  { endTime: { greater_than: monthStartIso } },
+                ],
+              },
+              limit: 2000,
+              depth: 0,
+              overrideAccess: true,
+            }),
+            payload.find({
+              collection: 'blocked-slots',
+              where: {
+                and: [
+                  { barber: { in: targetBarberIds } },
+                  { startTime: { less_than: monthEndIso } },
+                  { endTime: { greater_than: monthStartIso } },
+                ],
+              },
+              limit: 1000,
+              depth: 0,
+              overrideAccess: true,
+            }),
+          ])
+
+    const days: Record<string, { occupancyPercent: number; isWorkingDay: boolean }> = {}
+
+    for (const dayStr of monthDates) {
+      const dow = getKyivDayOfWeek(dayStr)
+      const { dayStartUtc, dayEndUtc } = getKyivDayRangeUtc(dayStr)
+      const dayStartMs = dayStartUtc.getTime()
+      const dayEndMs = dayEndUtc.getTime()
+
+      let capacityMinutes = 0
+
+      for (const barber of barbersRes.docs) {
+        const wh = (barber.workingHours ?? []).find((w) => w.dayOfWeek === dow)
+        if (!wh?.isWorking || !wh.startTime || !wh.endTime) continue
+
+        const workStartMs = kyivDateTimeToUtc(dayStr, wh.startTime).getTime()
+        const workEndMs = kyivDateTimeToUtc(dayStr, wh.endTime).getTime()
+        if (workEndMs <= workStartMs) continue
+
+        let barberCap = (workEndMs - workStartMs) / 60_000
+
+        for (const blk of blockedRes.docs) {
+          if (extractRelationshipId(blk.barber) !== barber.id) continue
+          const bStart = Math.max(new Date(blk.startTime).getTime(), workStartMs)
+          const bEnd = Math.min(new Date(blk.endTime).getTime(), workEndMs)
+          if (bEnd > bStart) {
+            barberCap -= (bEnd - bStart) / 60_000
+          }
+        }
+
+        capacityMinutes += Math.max(0, barberCap)
+      }
+
+      let bookedMinutes = 0
+      for (const appt of appointmentsRes.docs) {
+        const aStart = Math.max(new Date(appt.startTime).getTime(), dayStartMs)
+        const aEnd = Math.min(new Date(appt.endTime).getTime(), dayEndMs)
+        if (aEnd > aStart) {
+          bookedMinutes += (aEnd - aStart) / 60_000
+        }
+      }
+
+      const isWorkingDay = capacityMinutes > 0
+      const occupancyPercent = isWorkingDay
+        ? Math.min(100, Math.round((bookedMinutes / capacityMinutes) * 100))
+        : 0
+
+      days[dayStr] = { occupancyPercent, isWorkingDay }
+    }
+
+    return NextResponse.json({
+      mode: 'month',
+      month: monthPrefix,
+      days,
+    })
   }
 
   const weekDays = getWeekDays(date)
@@ -111,8 +233,6 @@ export async function GET(request: Request) {
     }),
   ])
 
-  const requestedBarberId =
-    barberIdParam && /^\d+$/.test(barberIdParam) ? Number(barberIdParam) : null
   const selectedBarberId =
     mode === 'week'
       ? requestedBarberId ?? (!isAdmin ? barberProfileId : null) ?? barbersRes.docs[0]?.id ?? null
@@ -205,29 +325,6 @@ export async function GET(request: Request) {
     const endDate = new Date(appt.endTime)
     const localDate = getKyivDateString(startDate)
 
-    if (!isOwnOrAdmin) {
-      return {
-        id: appt.id,
-        barberId,
-        serviceId: 0,
-        serviceTitle: 'Зайнято',
-        servicePrice: null as number | null,
-        serviceDuration: svc?.durationMinutes ?? 60,
-        startTime: appt.startTime,
-        endTime: appt.endTime,
-        localDate,
-        localStartTime: formatKyivTime(startDate),
-        localEndTime: formatKyivTime(endDate),
-        clientName: 'Зайнято',
-        clientPhone: '',
-        clientTelegram: null as string | null,
-        notes: null as string | null,
-        color: 'default' as const,
-        status: appt.status,
-        canEdit: false,
-      }
-    }
-
     return {
       id: appt.id,
       barberId,
@@ -241,12 +338,12 @@ export async function GET(request: Request) {
       localStartTime: formatKyivTime(startDate),
       localEndTime: formatKyivTime(endDate),
       clientName: appt.clientName,
-      clientPhone: appt.clientPhone,
-      clientTelegram: appt.clientTelegram ?? null,
-      notes: appt.notes ?? null,
+      clientPhone: isOwnOrAdmin ? appt.clientPhone : '',
+      clientTelegram: isOwnOrAdmin ? (appt.clientTelegram ?? null) : null,
+      notes: isOwnOrAdmin ? (appt.notes ?? null) : null,
       color: appt.color ?? 'default',
       status: appt.status,
-      canEdit: true,
+      canEdit: isOwnOrAdmin,
     }
   })
 

@@ -314,6 +314,7 @@ export interface Product {
 export interface User {
   id: number;
   name?: string | null;
+  avatar?: (number | null) | Media;
   role: 'admin' | 'barber';
   barberProfile?: (number | null) | Barber;
   updatedAt: string;
@@ -559,6 +560,7 @@ export interface MediaSelect<T extends boolean = true> {
  */
 export interface UsersSelect<T extends boolean = true> {
   name?: T;
+  avatar?: T;
   role?: T;
   barberProfile?: T;
   updatedAt?: T;

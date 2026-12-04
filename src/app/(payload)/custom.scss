@@ -2,3 +2,9 @@
 .baloo-schedule-view .app-header__actions-wrapper {
   display: none;
 }
+
+/* Hide the header home icon when no breadcrumb items follow it */
+.step-nav:has(> .step-nav__home:only-child),
+.step-nav > .step-nav__home:only-child {
+  display: none;
+}

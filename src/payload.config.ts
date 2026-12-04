@@ -22,6 +22,7 @@ const dirname = path.dirname(filename)
 export default buildConfig({
   admin: {
     user: Users.slug,
+    dateFormat: 'dd.MM.yyyy, HH:mm',
     importMap: {
       baseDir: path.resolve(dirname),
     },
@@ -48,6 +49,13 @@ export default buildConfig({
   i18n: {
     supportedLanguages: { uk, en },
     fallbackLanguage: 'uk',
+    translations: {
+      uk: {
+        general: {
+          payloadSettings: 'Налаштування інтерфейсу',
+        },
+      },
+    },
   },
   collections: [Barbers, Services, Appointments, BlockedSlots, Products, Media, Users],
   globals: [SiteSettings],
