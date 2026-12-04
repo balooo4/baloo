@@ -43,20 +43,44 @@ export type ConflictCheckParams = {
   barberId: number
   startTimeIso: string
   endTimeIso: string
+  bufferMinutes?: number | null
   excludeAppointmentId?: number
   req?: PayloadRequest
 }
 
+/**
+ * Shifts `startTimeIso` backwards by `bufferMinutes` so existing active appointments
+ * whose post-visit buffer `[endTime, endTime + buffer)` overlaps `[startTime, endTime)`
+ * are detected by `endTime > bufferedStart`.
+ */
+export function computeBufferedConflictStartIso(
+  startTimeIso: string,
+  bufferMinutes?: number | null,
+): string {
+  const safeBuffer = typeof bufferMinutes === 'number' && bufferMinutes > 0 ? bufferMinutes : 0
+  if (safeBuffer === 0) return startTimeIso
+  return new Date(new Date(startTimeIso).getTime() - safeBuffer * 60_000).toISOString()
+}
+
 export async function findBarberConflicts(
   payload: Payload,
-  { barberId, startTimeIso, endTimeIso, excludeAppointmentId, req }: ConflictCheckParams,
+  {
+    barberId,
+    startTimeIso,
+    endTimeIso,
+    bufferMinutes,
+    excludeAppointmentId,
+    req,
+  }: ConflictCheckParams,
 ): Promise<{ hasAppointmentConflict: boolean; hasBlockedConflict: boolean }> {
+  const appointmentStartThresholdIso = computeBufferedConflictStartIso(startTimeIso, bufferMinutes)
+
   const appointmentWhere: Where = {
     and: [
       { barber: { equals: barberId } },
       { status: { in: ['pending', 'confirmed'] } },
       { startTime: { less_than: endTimeIso } },
-      { endTime: { greater_than: startTimeIso } },
+      { endTime: { greater_than: appointmentStartThresholdIso } },
       ...(excludeAppointmentId ? [{ id: { not_equals: excludeAppointmentId } }] : []),
     ],
   }

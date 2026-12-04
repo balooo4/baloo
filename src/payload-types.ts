@@ -282,6 +282,8 @@ export interface Appointment {
   color?: ('default' | 'peach' | 'amber' | 'mint' | 'sky' | 'indigo' | 'rose') | null;
   status: 'pending' | 'confirmed' | 'completed' | 'no_show' | 'cancelled';
   reminderSent?: boolean | null;
+  telegramBarberChatId?: string | null;
+  telegramBarberMessageId?: number | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -601,6 +603,8 @@ export interface AppointmentsSelect<T extends boolean = true> {
   color?: T;
   status?: T;
   reminderSent?: T;
+  telegramBarberChatId?: T;
+  telegramBarberMessageId?: T;
   updatedAt?: T;
   createdAt?: T;
 }

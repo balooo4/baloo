@@ -13,7 +13,12 @@ import {
 import { extractRelationshipId } from '@/lib/booking'
 import { extractAppointmentServiceIds } from '@/lib/pricing'
 import { sendUpcomingAppointmentReminders } from '@/lib/reminders'
-import { escapeHtml, parseBlockTimeRange } from '@/lib/telegram'
+import {
+  buildBarberAppointmentKeyboard,
+  escapeHtml,
+  formatBarberAppointmentMessage,
+  parseBlockTimeRange,
+} from '@/lib/telegram'
 import type { Barber, Service } from '@/payload-types'
 
 type BarberContext = Context & {
@@ -350,7 +355,7 @@ async function main() {
       .findByID({
         collection: 'appointments',
         id: appointmentId,
-        depth: 0,
+        depth: 1,
         overrideAccess: true,
       })
       .catch(() => null)
@@ -365,35 +370,62 @@ async function main() {
 
     const nextStatus =
       action === 'confirm' ? 'confirmed' : action === 'complete' ? 'completed' : 'cancelled'
-    await payload.update({
-      collection: 'appointments',
-      id: appointmentId,
-      data: { status: nextStatus },
-      overrideAccess: true,
+
+    try {
+      await payload.update({
+        collection: 'appointments',
+        id: appointmentId,
+        data: { status: nextStatus },
+        context: { skipTelegramSync: true },
+        overrideAccess: true,
+      })
+    } catch (err) {
+      console.warn('[bot] Failed to update appointment status:', err)
+      await ctx.answerCallbackQuery({
+        text: 'Не вдалося оновити статус.',
+        show_alert: true,
+      })
+      return
+    }
+
+    const serviceTitles: string[] = []
+    if (Array.isArray(appointment.services) && appointment.services.length > 0) {
+      for (const s of appointment.services) {
+        if (s && typeof s === 'object' && 'title' in s) {
+          serviceTitles.push((s as Service).title)
+        }
+      }
+    }
+    if (serviceTitles.length === 0 && appointment.service && typeof appointment.service === 'object') {
+      serviceTitles.push((appointment.service as Service).title)
+    }
+    if (serviceTitles.length === 0) {
+      const ids = extractAppointmentServiceIds(appointment)
+      if (ids.length > 0) {
+        const res = await payload.find({
+          collection: 'services',
+          where: { id: { in: ids } },
+          limit: ids.length,
+          depth: 0,
+          overrideAccess: true,
+        })
+        for (const s of res.docs) serviceTitles.push(s.title)
+      }
+    }
+
+    const messageText = formatBarberAppointmentMessage({
+      serviceTitles,
+      servicePrice: typeof appointment.price === 'number' ? appointment.price : 0,
+      startTimeIso: appointment.startTime,
+      endTimeIso: appointment.endTime,
+      clientName: appointment.clientName,
+      clientPhone: appointment.clientPhone,
+      clientTelegram: appointment.clientTelegram,
+      status: nextStatus,
     })
+    const replyMarkup = buildBarberAppointmentKeyboard(appointmentId, nextStatus)
 
-    const statusLine =
-      action === 'confirm'
-        ? '\n\n<b>Статус:</b> ✅ Підтверджено'
-        : action === 'complete'
-          ? '\n\n<b>Статус:</b> ✅ Завершено'
-          : '\n\n<b>Статус:</b> ❌ Скасовано'
-
-    const rawText = ctx.callbackQuery.message?.text ?? 'Запис'
-    const baseText = rawText.replace(/\n\nСтатус:.*$/s, '')
-    const replyMarkup =
-      action === 'confirm'
-        ? {
-            inline_keyboard: [
-              [
-                { text: '✅ Завершено', callback_data: `appt:complete:${appointmentId}` },
-                { text: '❌ Скасувати', callback_data: `appt:cancel:${appointmentId}` },
-              ],
-            ],
-          }
-        : { inline_keyboard: [] }
-
-    await ctx.editMessageText(`${escapeHtml(baseText)}${statusLine}`, {
+    await ctx.editMessageText(messageText, {
       parse_mode: 'HTML',
       reply_markup: replyMarkup,
     })

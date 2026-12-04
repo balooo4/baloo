@@ -71,6 +71,12 @@
   color: #fca5a5;
 }
 
+:global([data-theme='light']) .btnDanger {
+  border-color: rgba(185, 28, 28, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #b91c1c;
+}
+
 .segmented {
   display: inline-flex;
   border: 1px solid var(--theme-elevation-200);
@@ -265,6 +271,12 @@ select.dateInput {
   color: #fda4af;
   font-size: 11px;
   font-weight: 700;
+}
+
+:global([data-theme='light']) .warnBadge {
+  background: rgba(185, 28, 28, 0.1);
+  border-color: rgba(185, 28, 28, 0.35);
+  color: #b91c1c;
 }
 
 .serviceChips {
@@ -640,6 +652,11 @@ select.dateInput {
   flex-shrink: 0;
 }
 
+:global([data-theme='light']) .blockedDeleteBtn {
+  background: rgba(185, 28, 28, 0.14);
+  color: #b91c1c;
+}
+
 .bufferTail {
   position: absolute;
   left: 4px;
@@ -658,12 +675,14 @@ select.dateInput {
   color: var(--theme-elevation-500);
 }
 
-/* Two-Tone Appointment Cards (CSS-Variable Driven) */
+/* Sleek Left-Accent Appointment Cards (Dark & Light Theme) */
 .apptCard {
   --status-accent: #c8a26a;
-  --status-header-bg: rgba(200, 162, 106, 0.85);
-  --status-header-fg: #0b0b0d;
-  --card-body-bg: var(--theme-elevation-50);
+  --status-tint: rgba(200, 162, 106, 0.08);
+  --status-pill-bg: rgba(200, 162, 106, 0.16);
+  --status-pill-fg: #e6c994;
+  --status-pill-border: rgba(200, 162, 106, 0.35);
+  --card-body-bg: var(--status-tint);
 
   position: absolute;
   left: 4px;
@@ -671,107 +690,196 @@ select.dateInput {
   z-index: 4;
   box-sizing: border-box;
   border: 1px solid var(--theme-elevation-200);
-  border-left: 3px solid var(--status-accent);
-  border-radius: 5px;
-  padding: 0;
-  background: var(--card-body-bg);
+  border-left: 3.5px solid var(--status-accent);
+  border-radius: 6px;
+  padding: 5px 7px;
+  background: var(--theme-elevation-50);
+  background-image: linear-gradient(var(--card-body-bg), var(--card-body-bg));
   color: var(--theme-text);
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  gap: 3px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+:global([data-theme='light']) .apptCard {
+  background: #faf8f4;
+  box-shadow: 0 1px 3px rgba(28, 27, 25, 0.07);
+}
+
+.apptCard:hover {
+  border-color: var(--status-accent);
+}
+
+.apptCardShort {
+  padding: 3px 7px;
+  gap: 2px;
 }
 
 .status_pending {
   --status-accent: #a855f7;
-  --status-header-bg: rgba(168, 85, 247, 0.88);
-  --status-header-fg: #ffffff;
+  --status-tint: rgba(168, 85, 247, 0.09);
+  --status-pill-bg: rgba(168, 85, 247, 0.18);
+  --status-pill-fg: #d8b4fe;
+  --status-pill-border: rgba(168, 85, 247, 0.35);
 }
 
 .status_confirmed {
   --status-accent: #10b981;
-  --status-header-bg: rgba(16, 185, 129, 0.88);
-  --status-header-fg: #052e16;
+  --status-tint: rgba(16, 185, 129, 0.09);
+  --status-pill-bg: rgba(16, 185, 129, 0.18);
+  --status-pill-fg: #6ee7b7;
+  --status-pill-border: rgba(16, 185, 129, 0.35);
 }
 
 .status_completed {
   --status-accent: #3b82f6;
-  --status-header-bg: rgba(59, 130, 246, 0.88);
-  --status-header-fg: #ffffff;
+  --status-tint: rgba(59, 130, 246, 0.09);
+  --status-pill-bg: rgba(59, 130, 246, 0.18);
+  --status-pill-fg: #93c5fd;
+  --status-pill-border: rgba(59, 130, 246, 0.35);
 }
 
 .status_no_show {
   --status-accent: #f43f5e;
-  --status-header-bg: rgba(244, 63, 94, 0.88);
-  --status-header-fg: #ffffff;
+  --status-tint: rgba(244, 63, 94, 0.09);
+  --status-pill-bg: rgba(244, 63, 94, 0.18);
+  --status-pill-fg: #fda4af;
+  --status-pill-border: rgba(244, 63, 94, 0.35);
 }
 
 .status_cancelled {
   --status-accent: #71717a;
-  --status-header-bg: rgba(113, 113, 122, 0.72);
-  --status-header-fg: #ffffff;
-  opacity: 0.76;
+  --status-tint: rgba(113, 113, 122, 0.08);
+  --status-pill-bg: rgba(113, 113, 122, 0.18);
+  --status-pill-fg: #a1a1aa;
+  --status-pill-border: rgba(113, 113, 122, 0.35);
+  opacity: 0.74;
+}
+
+:global([data-theme='light']) .status_pending {
+  --status-tint: rgba(147, 51, 234, 0.06);
+  --status-pill-bg: rgba(147, 51, 234, 0.12);
+  --status-pill-fg: #6b21a8;
+  --status-pill-border: rgba(147, 51, 234, 0.25);
+}
+
+:global([data-theme='light']) .status_confirmed {
+  --status-tint: rgba(5, 150, 105, 0.06);
+  --status-pill-bg: rgba(5, 150, 105, 0.12);
+  --status-pill-fg: #065f46;
+  --status-pill-border: rgba(5, 150, 105, 0.25);
+}
+
+:global([data-theme='light']) .status_completed {
+  --status-tint: rgba(37, 99, 235, 0.06);
+  --status-pill-bg: rgba(37, 99, 235, 0.12);
+  --status-pill-fg: #1e40af;
+  --status-pill-border: rgba(37, 99, 235, 0.25);
+}
+
+:global([data-theme='light']) .status_no_show {
+  --status-tint: rgba(225, 29, 72, 0.06);
+  --status-pill-bg: rgba(225, 29, 72, 0.12);
+  --status-pill-fg: #9f1239;
+  --status-pill-border: rgba(225, 29, 72, 0.25);
+}
+
+:global([data-theme='light']) .status_cancelled {
+  --status-tint: rgba(113, 113, 122, 0.06);
+  --status-pill-bg: rgba(113, 113, 122, 0.12);
+  --status-pill-fg: #52525b;
+  --status-pill-border: rgba(113, 113, 122, 0.25);
 }
 
 .color_default {
-  --card-body-bg: var(--theme-elevation-50);
+  --card-body-bg: var(--status-tint);
 }
 .color_peach {
-  --card-body-bg: rgba(251, 146, 60, 0.14);
+  --card-body-bg: rgba(251, 146, 60, 0.12);
 }
 .color_amber {
-  --card-body-bg: rgba(245, 158, 11, 0.15);
+  --card-body-bg: rgba(245, 158, 11, 0.12);
 }
 .color_mint {
-  --card-body-bg: rgba(16, 185, 129, 0.14);
+  --card-body-bg: rgba(16, 185, 129, 0.11);
 }
 .color_sky {
-  --card-body-bg: rgba(56, 189, 248, 0.14);
+  --card-body-bg: rgba(56, 189, 248, 0.11);
 }
 .color_indigo {
-  --card-body-bg: rgba(129, 140, 248, 0.16);
+  --card-body-bg: rgba(129, 140, 248, 0.12);
 }
 .color_rose {
-  --card-body-bg: rgba(244, 63, 94, 0.14);
+  --card-body-bg: rgba(244, 63, 94, 0.11);
 }
 
-.apptStrip {
-  height: 19px;
-  padding: 0 7px;
-  background: var(--status-header-bg);
-  color: var(--status-header-fg);
+.apptHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
+  gap: 6px;
+  min-width: 0;
   flex-shrink: 0;
+}
+
+.apptTime {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  color: var(--theme-text);
+  letter-spacing: -0.01em;
+}
+
+.apptStatusPill {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  background: var(--status-pill-bg);
+  color: var(--status-pill-fg);
+  border: 1px solid var(--status-pill-border);
 }
 
 .apptBody {
   flex: 1;
-  padding: 3px 7px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 1px;
   overflow: hidden;
-  line-height: 1.2;
+  line-height: 1.22;
 }
 
 .apptBodyStandard {
   justify-content: flex-start;
-  padding: 5px 7px;
   gap: 2px;
 }
 
 .apptClient {
-  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
   font-weight: 700;
+  color: var(--theme-text);
+}
+
+.apptClientName {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -783,6 +891,15 @@ select.dateInput {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.apptPhone {
+  font-size: 10px;
+  color: var(--theme-elevation-550);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .apptNotes {
@@ -826,6 +943,10 @@ select.dateInput {
   font-size: 12px;
   color: #f59e0b;
   font-weight: 500;
+}
+
+:global([data-theme='light']) .rangeHint {
+  color: #b45309;
 }
 
 .listDateHeader {
@@ -874,7 +995,7 @@ select.dateInput {
 
 .swatchBtnActive {
   border-color: #c8a26a;
-  box-shadow: 0 0 0 2px #0b0b0d, 0 0 0 4px #c8a26a;
+  box-shadow: 0 0 0 2px var(--theme-elevation-0, #0b0b0d), 0 0 0 4px #c8a26a;
 }
 
 .modalBackdrop {
@@ -972,6 +1093,12 @@ select.dateInput {
   background: rgba(239, 68, 68, 0.14);
   color: #fca5a5;
   font-size: 12px;
+}
+
+:global([data-theme='light']) .errorBox {
+  border-color: rgba(185, 28, 28, 0.4);
+  background: rgba(239, 68, 68, 0.1);
+  color: #b91c1c;
 }
 
 .emptyState {

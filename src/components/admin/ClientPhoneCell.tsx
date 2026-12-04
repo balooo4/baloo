@@ -17,7 +17,7 @@ export function ClientPhoneCell({
       href={`tel:${telHref}`}
       onClick={(e) => e.stopPropagation()}
       style={{
-        color: '#E6C994',
+        color: 'var(--baloo-gold-text, #E6C994)',
         textDecoration: 'none',
         fontWeight: 500,
         whiteSpace: 'nowrap',

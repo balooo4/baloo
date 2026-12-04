@@ -5,6 +5,13 @@ export function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
+export type AppointmentTelegramStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'completed'
+  | 'no_show'
+  | 'cancelled'
+
 export type NewAppointmentNotificationInput = {
   appointmentId: number
   telegramChatId: string
@@ -16,6 +23,7 @@ export type NewAppointmentNotificationInput = {
   clientName: string
   clientPhone: string
   clientTelegram?: string | null
+  status?: AppointmentTelegramStatus
 }
 
 const kyivDateFormatter = new Intl.DateTimeFormat('uk-UA', {
@@ -26,7 +34,45 @@ const kyivDateFormatter = new Intl.DateTimeFormat('uk-UA', {
   year: 'numeric',
 })
 
-export function formatNewAppointmentMessage(
+const STATUS_LINES: Record<AppointmentTelegramStatus, string | null> = {
+  pending: null,
+  confirmed: '✅ Підтверджено',
+  completed: '✅ Завершено',
+  no_show: "🚫 Не з'явився",
+  cancelled: '❌ Скасовано',
+}
+
+export function buildBarberAppointmentKeyboard(
+  appointmentId: number,
+  status: AppointmentTelegramStatus,
+): { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } {
+  if (status === 'pending') {
+    return {
+      inline_keyboard: [
+        [
+          { text: '✅ Підтвердити', callback_data: `appt:confirm:${appointmentId}` },
+          { text: '❌ Скасувати', callback_data: `appt:cancel:${appointmentId}` },
+        ],
+        [{ text: '✅ Завершено', callback_data: `appt:complete:${appointmentId}` }],
+      ],
+    }
+  }
+
+  if (status === 'confirmed') {
+    return {
+      inline_keyboard: [
+        [
+          { text: '✅ Завершено', callback_data: `appt:complete:${appointmentId}` },
+          { text: '❌ Скасувати', callback_data: `appt:cancel:${appointmentId}` },
+        ],
+      ],
+    }
+  }
+
+  return { inline_keyboard: [] }
+}
+
+export function formatBarberAppointmentMessage(
   input: Omit<NewAppointmentNotificationInput, 'appointmentId' | 'telegramChatId'>,
 ): string {
   const startDate = new Date(input.startTimeIso)
@@ -53,7 +99,18 @@ export function formatNewAppointmentMessage(
     lines.push(`✈️ <b>Telegram:</b> ${escapeHtml(input.clientTelegram.trim())}`)
   }
 
+  const statusText = input.status ? STATUS_LINES[input.status] : null
+  if (statusText) {
+    lines.push('', `<b>Статус:</b> ${statusText}`)
+  }
+
   return lines.join('\n')
+}
+
+export function formatNewAppointmentMessage(
+  input: Omit<NewAppointmentNotificationInput, 'appointmentId' | 'telegramChatId'>,
+): string {
+  return formatBarberAppointmentMessage(input)
 }
 
 export function formatClientReminderMessage(input: {
@@ -107,15 +164,15 @@ export function parseBlockTimeRange(
   return { startTime, endTime }
 }
 
-export async function sendTelegramMessage(
+export async function sendTelegramMessageWithResult(
   chatId: string,
   text: string,
   replyMarkup?: unknown,
-): Promise<boolean> {
+): Promise<{ ok: boolean; messageId: number | null }> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
   if (!token) {
     console.warn('[telegram] TELEGRAM_BOT_TOKEN is not set; skipping message.')
-    return false
+    return { ok: false, messageId: null }
   }
 
   try {
@@ -133,26 +190,92 @@ export async function sendTelegramMessage(
     if (!res.ok) {
       const errBody = await res.text().catch(() => '')
       console.warn(`[telegram] sendMessage failed (${res.status}): ${errBody}`)
+      return { ok: false, messageId: null }
+    }
+
+    const json = (await res.json().catch(() => null)) as {
+      ok?: boolean
+      result?: { message_id?: number }
+    } | null
+    const messageId =
+      typeof json?.result?.message_id === 'number' ? json.result.message_id : null
+    return { ok: true, messageId }
+  } catch (err) {
+    console.warn('[telegram] Failed to send Telegram message:', err)
+    return { ok: false, messageId: null }
+  }
+}
+
+export async function sendTelegramMessage(
+  chatId: string,
+  text: string,
+  replyMarkup?: unknown,
+): Promise<boolean> {
+  const { ok } = await sendTelegramMessageWithResult(chatId, text, replyMarkup)
+  return ok
+}
+
+export async function editTelegramMessage(
+  chatId: string,
+  messageId: number,
+  text: string,
+  replyMarkup?: unknown,
+): Promise<boolean> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
+  if (!token) {
+    console.warn('[telegram] TELEGRAM_BOT_TOKEN is not set; skipping edit.')
+    return false
+  }
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/editMessageText`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      }),
+    })
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '')
+      console.warn(`[telegram] editMessageText failed (${res.status}): ${errBody}`)
       return false
     }
     return true
   } catch (err) {
-    console.warn('[telegram] Failed to send Telegram message:', err)
+    console.warn('[telegram] Failed to edit Telegram message:', err)
     return false
   }
 }
 
 export async function notifyBarberNewAppointment(
   input: NewAppointmentNotificationInput,
-): Promise<void> {
-  const text = formatNewAppointmentMessage(input)
-  await sendTelegramMessage(input.telegramChatId, text, {
-    inline_keyboard: [
-      [
-        { text: '✅ Підтвердити', callback_data: `appt:confirm:${input.appointmentId}` },
-        { text: '❌ Скасувати', callback_data: `appt:cancel:${input.appointmentId}` },
-      ],
-      [{ text: '✅ Завершено', callback_data: `appt:complete:${input.appointmentId}` }],
-    ],
-  })
+): Promise<{ chatId: string; messageId: number } | null> {
+  const text = formatBarberAppointmentMessage({ ...input, status: input.status ?? 'pending' })
+  const keyboard = buildBarberAppointmentKeyboard(
+    input.appointmentId,
+    input.status ?? 'pending',
+  )
+  const { ok, messageId } = await sendTelegramMessageWithResult(
+    input.telegramChatId,
+    text,
+    keyboard,
+  )
+  if (!ok || messageId === null) return null
+  return { chatId: input.telegramChatId, messageId }
+}
+
+export async function syncBarberAppointmentTelegramMessage(
+  input: NewAppointmentNotificationInput & {
+    telegramMessageId: number
+    status: AppointmentTelegramStatus
+  },
+): Promise<boolean> {
+  const text = formatBarberAppointmentMessage(input)
+  const keyboard = buildBarberAppointmentKeyboard(input.appointmentId, input.status)
+  return editTelegramMessage(input.telegramChatId, input.telegramMessageId, text, keyboard)
 }

@@ -19,7 +19,7 @@ export function ClientActionsCell({ rowData }: DefaultCellComponentProps) {
         borderRadius: '6px',
         border: '1px solid rgba(200, 162, 106, 0.45)',
         backgroundColor: 'rgba(200, 162, 106, 0.14)',
-        color: '#E6C994',
+        color: 'var(--baloo-gold-text, #E6C994)',
         fontSize: '12px',
         fontWeight: 600,
         textDecoration: 'none',

@@ -89,6 +89,14 @@ html[data-theme='light'] {
   padding-inline-start: 10px;
 }
 
+:root {
+  --baloo-gold-text: #e6c994;
+}
+
+html[data-theme='light'] {
+  --baloo-gold-text: #8a662e;
+}
+
 html[data-theme='light'] .nav .nav__link.active,
 html[data-theme='light'] .nav .nav__link:has(.nav__link-indicator) {
   background-color: rgba(200, 162, 106, 0.16);
@@ -137,4 +145,21 @@ html[data-theme='light'] .nav .nav__link:has(.nav__link-indicator) {
 
 .collection-list--barbers #heading-photo .sort-column__buttons {
   display: none;
+}
+
+/* Compact rows & single-line relationship value for Services override arrays */
+#field-gradeOverrides .array-field__row,
+#field-barberOverrides .array-field__row {
+  margin-bottom: 10px;
+}
+
+#field-gradeOverrides .collapsible__content,
+#field-barberOverrides .collapsible__content {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+#field-gradeOverrides .relationship--single-value__text,
+#field-barberOverrides .relationship--single-value__text {
+  white-space: nowrap;
 }

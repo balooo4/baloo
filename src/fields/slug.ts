@@ -21,7 +21,7 @@ export const slugField = (sourceField: string): TextField => {
   return {
     name: 'slug',
     type: 'text',
-    label: { uk: 'Slug (URL)', en: 'Slug' },
+    label: { uk: 'URL-адреса', en: 'URL slug' },
     required: true,
     unique: true,
     index: true,

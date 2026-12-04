@@ -13,7 +13,11 @@ import {
   extractAppointmentServiceIds,
   resolveServicesTotals,
 } from '../lib/pricing'
-import { notifyBarberNewAppointment } from '../lib/telegram'
+import {
+  type AppointmentTelegramStatus,
+  notifyBarberNewAppointment,
+  syncBarberAppointmentTelegramMessage,
+} from '../lib/telegram'
 
 export const APPOINTMENT_STATUSES = [
   'pending',
@@ -251,6 +255,7 @@ export const Appointments: CollectionConfig = {
               barberId,
               startTimeIso,
               endTimeIso,
+              bufferMinutes: barber.bufferMinutes ?? 0,
               excludeAppointmentId: originalDoc?.id,
               req,
             },
@@ -284,43 +289,116 @@ export const Appointments: CollectionConfig = {
           }
         }
 
-        if (operation !== 'create' || doc.status !== 'pending') return doc
+        if (operation === 'create' && doc.status === 'pending') {
+          const barberId = extractRelationshipId(doc.barber)
+          const serviceIds = extractAppointmentServiceIds({
+            services: doc.services,
+            service: doc.service,
+          })
+          if (!barberId || serviceIds.length === 0) return doc
 
-        const barberId = extractRelationshipId(doc.barber)
-        const serviceIds = extractAppointmentServiceIds({
-          services: doc.services,
-          service: doc.service,
-        })
-        if (!barberId || serviceIds.length === 0) return doc
+          try {
+            const [barber, servicesRes] = await Promise.all([
+              req.payload.findByID({
+                collection: 'barbers',
+                id: barberId,
+                depth: 0,
+                overrideAccess: true,
+                req,
+              }),
+              req.payload.find({
+                collection: 'services',
+                where: { id: { in: serviceIds } },
+                limit: serviceIds.length,
+                depth: 0,
+                overrideAccess: true,
+                req,
+              }),
+            ])
 
-        try {
-          const [barber, servicesRes] = await Promise.all([
-            req.payload.findByID({
-              collection: 'barbers',
-              id: barberId,
-              depth: 0,
-              overrideAccess: true,
-              req,
-            }),
-            req.payload.find({
-              collection: 'services',
-              where: { id: { in: serviceIds } },
-              limit: serviceIds.length,
-              depth: 0,
-              overrideAccess: true,
-              req,
-            }),
-          ])
+            const svcMap = new Map(servicesRes.docs.map((s) => [s.id, s]))
+            const serviceTitles = serviceIds
+              .map((id) => svcMap.get(id)?.title)
+              .filter((t): t is string => Boolean(t))
 
-          const svcMap = new Map(servicesRes.docs.map((s) => [s.id, s]))
-          const serviceTitles = serviceIds
-            .map((id) => svcMap.get(id)?.title)
-            .filter((t): t is string => Boolean(t))
+            if (barber?.telegramChatId && serviceTitles.length > 0) {
+              const sent = await notifyBarberNewAppointment({
+                appointmentId: doc.id,
+                telegramChatId: barber.telegramChatId,
+                serviceTitles,
+                servicePrice: typeof doc.price === 'number' ? doc.price : 0,
+                startTimeIso: doc.startTime,
+                endTimeIso: doc.endTime,
+                clientName: doc.clientName,
+                clientPhone: doc.clientPhone,
+                clientTelegram: doc.clientTelegram,
+              })
 
-          if (barber?.telegramChatId && serviceTitles.length > 0) {
-            await notifyBarberNewAppointment({
+              if (sent) {
+                await req.payload
+                  .update({
+                    collection: 'appointments',
+                    id: doc.id,
+                    overrideAccess: true,
+                    req,
+                    context: {
+                      ...(req.context ?? {}),
+                      skipAppointmentValidation: true,
+                      skipClientSync: true,
+                      skipTelegramSync: true,
+                    },
+                    data: {
+                      telegramBarberChatId: sent.chatId,
+                      telegramBarberMessageId: sent.messageId,
+                    },
+                  })
+                  .catch((err) => {
+                    req.payload.logger.warn({
+                      err,
+                      msg: 'Failed to store Telegram barber message metadata',
+                    })
+                  })
+              }
+            }
+          } catch (err) {
+            req.payload.logger.warn({ err, msg: 'Failed to dispatch Telegram booking notification' })
+          }
+
+          return doc
+        }
+
+        if (
+          operation === 'update' &&
+          doc.status !== previousDoc?.status &&
+          !req.context?.skipTelegramSync &&
+          doc.telegramBarberChatId &&
+          typeof doc.telegramBarberMessageId === 'number'
+        ) {
+          try {
+            const serviceIds = extractAppointmentServiceIds({
+              services: doc.services,
+              service: doc.service,
+            })
+            let serviceTitles: string[] = []
+            if (serviceIds.length > 0) {
+              const servicesRes = await req.payload.find({
+                collection: 'services',
+                where: { id: { in: serviceIds } },
+                limit: serviceIds.length,
+                depth: 0,
+                overrideAccess: true,
+                req,
+              })
+              const svcMap = new Map(servicesRes.docs.map((s) => [s.id, s]))
+              serviceTitles = serviceIds
+                .map((id) => svcMap.get(id)?.title)
+                .filter((t): t is string => Boolean(t))
+            }
+
+            await syncBarberAppointmentTelegramMessage({
               appointmentId: doc.id,
-              telegramChatId: barber.telegramChatId,
+              telegramChatId: doc.telegramBarberChatId,
+              telegramMessageId: doc.telegramBarberMessageId,
               serviceTitles,
               servicePrice: typeof doc.price === 'number' ? doc.price : 0,
               startTimeIso: doc.startTime,
@@ -328,10 +406,11 @@ export const Appointments: CollectionConfig = {
               clientName: doc.clientName,
               clientPhone: doc.clientPhone,
               clientTelegram: doc.clientTelegram,
+              status: doc.status as AppointmentTelegramStatus,
             })
+          } catch (err) {
+            req.payload.logger.warn({ err, msg: 'Failed to sync appointment status to Telegram' })
           }
-        } catch (err) {
-          req.payload.logger.warn({ err, msg: 'Failed to dispatch Telegram booking notification' })
         }
 
         return doc
@@ -438,7 +517,7 @@ export const Appointments: CollectionConfig = {
       name: 'client',
       type: 'relationship',
       relationTo: 'clients',
-      label: { uk: 'Клієнт (CRM)', en: 'Client (CRM)' },
+      label: { uk: 'Клієнт', en: 'Client' },
       index: true,
       admin: { position: 'sidebar' },
     },
@@ -492,6 +571,16 @@ export const Appointments: CollectionConfig = {
       type: 'checkbox',
       defaultValue: false,
       admin: { hidden: true },
+    },
+    {
+      name: 'telegramBarberChatId',
+      type: 'text',
+      admin: { hidden: true, readOnly: true },
+    },
+    {
+      name: 'telegramBarberMessageId',
+      type: 'number',
+      admin: { hidden: true, readOnly: true },
     },
   ],
 }

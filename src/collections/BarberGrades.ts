@@ -34,7 +34,7 @@ export const BarberGrades: CollectionConfig = {
     {
       name: 'slug',
       type: 'text',
-      label: { uk: 'Код (slug)', en: 'Code (slug)' },
+      label: { uk: 'Системний код', en: 'System code' },
       required: true,
       unique: true,
       index: true,

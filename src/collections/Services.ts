@@ -69,6 +69,9 @@ export const Services: CollectionConfig = {
         singular: { uk: 'Грейд', en: 'Grade' },
         plural: { uk: 'Грейди', en: 'Grades' },
       },
+      admin: {
+        isSortable: false,
+      },
       fields: [
         {
           type: 'row',
@@ -79,21 +82,25 @@ export const Services: CollectionConfig = {
               relationTo: 'barber-grades',
               label: { uk: 'Грейд', en: 'Grade' },
               required: true,
-              admin: { width: '34%' },
+              admin: {
+                width: '50%',
+                allowCreate: false,
+                allowEdit: false,
+              },
             },
             {
               name: 'price',
               type: 'number',
               label: { uk: 'Ціна, ₴', en: 'Price, UAH' },
               min: 0,
-              admin: { width: '33%' },
+              admin: { width: '25%' },
             },
             {
               name: 'durationMinutes',
               type: 'number',
               label: { uk: 'Тривалість, хв', en: 'Duration, min' },
               min: 15,
-              admin: { width: '33%', step: 15 },
+              admin: { width: '25%', step: 15 },
             },
           ],
         },
@@ -107,6 +114,9 @@ export const Services: CollectionConfig = {
         singular: { uk: 'Виняток', en: 'Override' },
         plural: { uk: 'Винятки', en: 'Overrides' },
       },
+      admin: {
+        isSortable: false,
+      },
       fields: [
         {
           type: 'row',
@@ -117,21 +127,25 @@ export const Services: CollectionConfig = {
               relationTo: 'barbers',
               label: { uk: 'Барбер', en: 'Barber' },
               required: true,
-              admin: { width: '34%' },
+              admin: {
+                width: '50%',
+                allowCreate: false,
+                allowEdit: false,
+              },
             },
             {
               name: 'price',
               type: 'number',
               label: { uk: 'Ціна (₴)', en: 'Price (UAH)' },
               min: 0,
-              admin: { width: '33%' },
+              admin: { width: '25%' },
             },
             {
               name: 'durationMinutes',
               type: 'number',
               label: { uk: 'Тривалість (хв)', en: 'Duration (min)' },
               min: 15,
-              admin: { width: '33%', step: 15 },
+              admin: { width: '25%', step: 15 },
             },
           ],
         },

@@ -921,6 +921,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
     const sMins = Math.max(timeToMinutes(appt.localStartTime), GRID_START_MINUTES)
     const eMins = Math.min(timeToMinutes(appt.localEndTime), GRID_END_MINUTES)
     const durationMinutes = Math.max(eMins - sMins, appt.serviceDuration)
+    const isShortSlot = durationMinutes <= 30
     const isCompact = durationMinutes <= 45
     const top = ((sMins - GRID_START_MINUTES) / granularity) * slotHeightPx
     const height = Math.max(
@@ -946,27 +947,27 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
             e.stopPropagation()
             openApptModal(appt)
           }}
-          className={`${styles.apptCard} ${styles[`status_${appt.status}`]} ${colorClass}`}
+          className={`${styles.apptCard} ${styles[`status_${appt.status}`]} ${colorClass} ${isShortSlot ? styles.apptCardShort : ''}`}
           style={{ top: `${top + 1}px`, height: `${height}px` }}
         >
-          <div className={styles.apptStrip}>
-            <span>
-              {STATUS_ICONS[appt.status]} {appt.localStartTime}–{appt.localEndTime}
+          <div className={styles.apptHeader}>
+            <span className={styles.apptTime}>
+              {appt.localStartTime}–{appt.localEndTime}
             </span>
-            {!isCompact && <span>{STATUS_LABELS[appt.status]}</span>}
+            <span className={styles.apptStatusPill}>{STATUS_LABELS[appt.status]}</span>
           </div>
           <div className={`${styles.apptBody} ${isCompact ? '' : styles.apptBodyStandard}`}>
-            <div className={styles.apptClient} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{appt.clientName}</span>
+            <div className={styles.apptClient}>
+              <span className={styles.apptClientName}>{appt.clientName}</span>
               {appt.isNewClient && <span className={styles.newBadge}>NEW</span>}
             </div>
-            {!isCompact && appt.canEdit && appt.clientPhone && (
-              <div className={styles.apptService}>{appt.clientPhone}</div>
-            )}
             <div className={styles.apptService}>
               {appt.serviceTitle}
               {appt.servicePrice !== null ? ` · ${appt.servicePrice} ₴` : ''}
             </div>
+            {!isShortSlot && appt.canEdit && appt.clientPhone && (
+              <div className={styles.apptPhone}>{appt.clientPhone}</div>
+            )}
             {!isCompact && appt.canEdit && appt.notes && (
               <div className={styles.apptNotes}>{appt.notes}</div>
             )}
@@ -2308,7 +2309,7 @@ export function ScheduleJournal({ initialDate }: { initialDate: string }) {
 
                 {selectedAppt.clientId && (
                   <div className={styles.field}>
-                    <label className={styles.label}>Нотатки про клієнта (CRM)</label>
+                    <label className={styles.label}>Нотатки про клієнта</label>
                     <textarea
                       className={styles.textarea}
                       rows={2}
