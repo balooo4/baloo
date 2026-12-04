@@ -1,0 +1,93 @@
+import { revalidatePath } from 'next/cache'
+import type { GlobalConfig } from 'payload'
+
+import { anyone, authenticated } from '../access'
+import { seoGroup } from '../fields/seo'
+
+export const SiteSettings: GlobalConfig = {
+  slug: 'site-settings',
+  label: { uk: 'Налаштування сайту', en: 'Site settings' },
+  admin: {
+    group: { uk: 'Система', en: 'System' },
+  },
+  access: {
+    read: anyone,
+    update: authenticated,
+  },
+  hooks: {
+    afterChange: [
+      ({ doc }) => {
+        try {
+          revalidatePath('/', 'layout')
+        } catch {
+          // Ignore when invoked outside a Next.js request context (e.g. CLI scripts).
+        }
+        return doc
+      },
+    ],
+  },
+  fields: [
+    {
+      type: 'collapsible',
+      label: { uk: 'Модулі сайту', en: 'Feature flags' },
+      fields: [
+        {
+          name: 'showCatalog',
+          type: 'checkbox',
+          label: { uk: 'Показувати каталог товарів', en: 'Show product catalog' },
+          defaultValue: true,
+        },
+        {
+          name: 'showCourses',
+          type: 'checkbox',
+          label: { uk: 'Показувати курси', en: 'Show courses' },
+          defaultValue: false,
+        },
+        {
+          name: 'bookingEnabled',
+          type: 'checkbox',
+          label: { uk: 'Онлайн-запис увімкнено', en: 'Online booking enabled' },
+          defaultValue: true,
+        },
+      ],
+    },
+    {
+      type: 'collapsible',
+      label: { uk: 'Контакти', en: 'Contacts' },
+      fields: [
+        {
+          name: 'phone',
+          type: 'text',
+          label: { uk: 'Телефон', en: 'Phone' },
+          admin: { placeholder: '+380 67 123 45 67' },
+        },
+        {
+          name: 'address',
+          type: 'text',
+          label: { uk: 'Адреса', en: 'Address' },
+        },
+        {
+          name: 'workingHours',
+          type: 'text',
+          label: { uk: 'Графік роботи', en: 'Working hours' },
+          defaultValue: 'Пн–Сб: 10:00–20:00 · Нд: вихідний',
+          admin: { placeholder: 'Пн–Сб: 10:00–20:00 · Нд: вихідний' },
+        },
+        {
+          name: 'instagramUrl',
+          type: 'text',
+          label: { uk: 'Instagram (посилання)', en: 'Instagram URL' },
+          validate: (value: unknown) =>
+            !value || (typeof value === 'string' && /^https?:\/\/.+/.test(value))
+              ? true
+              : 'Посилання має починатися з http:// або https://',
+          admin: { placeholder: 'https://instagram.com/...' },
+        },
+      ],
+    },
+    {
+      ...seoGroup('defaultSeo'),
+      label: { uk: 'SEO за замовчуванням', en: 'Default SEO' },
+    },
+  ],
+}
